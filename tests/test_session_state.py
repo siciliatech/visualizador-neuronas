@@ -70,7 +70,7 @@ def test_current_solo_guarda_el_modelo_compartido():
 
 def test_forward_once_devuelve_activaciones_y_atencion_locales():
     model = make_model()
-    logits, activations, attention, state, past = server.forward_once(
+    logits, activations, attention, state, past, _ = server.forward_once(
         torch.tensor([[1, 2]]), model, None
     )
     assert past is None
@@ -90,8 +90,8 @@ def test_forward_once_devuelve_activaciones_y_atencion_locales():
 
 def test_forward_once_crece_el_estado_de_decodificacion():
     model = make_model()
-    _, _, attention_1, state, _ = server.forward_once(torch.tensor([[1, 2]]), model, None)
-    _, _, attention_2, state, _ = server.forward_once(torch.tensor([[1, 2, 3]]), model, state)
+    _, _, attention_1, state, _, _ = server.forward_once(torch.tensor([[1, 2]]), model, None)
+    _, _, attention_2, state, _, _ = server.forward_once(torch.tensor([[1, 2, 3]]), model, state)
 
     assert attention_1["tokens"] == ["a", "b"]
     assert attention_2["tokens"] == ["a", "b", "c"]
@@ -102,7 +102,7 @@ def test_forward_once_con_kv_cache_usa_contexto_completo_para_las_etiquetas():
     bridge = FakeBridge()
     model = make_model(bridge)
 
-    _, _, attention_1, state, past = server.forward_once(
+    _, _, attention_1, state, past, _ = server.forward_once(
         torch.tensor([[1, 2]]), model, None, use_cache=True
     )
     assert attention_1["tokens"] == ["a", "b"]
@@ -110,7 +110,7 @@ def test_forward_once_con_kv_cache_usa_contexto_completo_para_las_etiquetas():
 
     # El modelo recibe solo el token nuevo, pero la atención se etiqueta con
     # todo el contexto (prompt + token generado).
-    _, _, attention_2, state, past = server.forward_once(
+    _, _, attention_2, state, past, _ = server.forward_once(
         torch.tensor([[3]]),
         model,
         state,
@@ -129,7 +129,7 @@ def test_forward_once_con_kv_cache_usa_contexto_completo_para_las_etiquetas():
 def test_forward_once_hace_fallback_si_el_modelo_ignora_use_cache():
     model = make_model(NoCacheBridge())
 
-    _, _, attention, state, past = server.forward_once(
+    _, _, attention, state, past, _ = server.forward_once(
         torch.tensor([[1, 2]]), model, None, use_cache=True
     )
 
@@ -140,10 +140,10 @@ def test_forward_once_hace_fallback_si_el_modelo_ignora_use_cache():
 
 def test_dos_generaciones_no_comparten_activaciones_ni_atencion():
     model = make_model()
-    _, activations_1, attention_1, state_1, _ = server.forward_once(
+    _, activations_1, attention_1, state_1, _, _ = server.forward_once(
         torch.tensor([[1, 2]]), model, None
     )
-    _, activations_2, attention_2, state_2, _ = server.forward_once(
+    _, activations_2, attention_2, state_2, _, _ = server.forward_once(
         torch.tensor([[3, 4, 5]]), model, state_1
     )
 

@@ -126,6 +126,46 @@
   .intent-status[hidden] { display: none; }
   .intent-status b { color: var(--text); }
 
+  /* ---------- Guía de clase ---------- */
+  .guide-panel { padding: 14px 16px; margin-bottom: 12px; }
+  .guide-panel[hidden] { display: none; }
+  .guide-body {
+    display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px;
+  }
+  .guide-step, .guide-note {
+    border: 1px solid var(--border); border-radius: 12px; padding: 12px;
+    background: rgba(148, 163, 184, .04);
+  }
+  .guide-step-kicker {
+    font: 700 .62rem ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: .1em; text-transform: uppercase; color: var(--dim);
+  }
+  .guide-step h3 { margin: 4px 0 6px; font-size: .95rem; }
+  .guide-step p, .guide-note p, .guide-lead { margin: 0; color: var(--muted); font-size: .82rem; }
+  .guide-notes { display: grid; gap: 10px; }
+  .guide-note b { display: block; margin-bottom: 4px; font-size: .76rem; color: var(--text); }
+  .guide-note.warn { border-color: rgba(251, 191, 36, .35); background: rgba(251, 191, 36, .06); }
+  .guide-note.warn b { color: var(--warm); }
+  .context-cue {
+    margin-top: 8px; padding: 7px 10px; border-radius: 8px; font-size: .74rem;
+    color: var(--muted); border: 1px solid rgba(148, 163, 184, .16); background: rgba(148, 163, 184, .04);
+  }
+  .context-cue b { color: var(--text); }
+  .context-cue.warn { border-color: rgba(251, 191, 36, .28); background: rgba(251, 191, 36, .05); }
+  .context-cue.warn b { color: var(--warm); }
+  @media (max-width: 760px) { .guide-body { grid-template-columns: 1fr; } }
+  body.presentation .intent,
+  body.presentation .statusbar,
+  body.presentation .controls .control:not(:has(#preset)):not(:has(#model)):not(:has(#prompt)):not(:has(#tokens)):not(.action),
+  body.presentation .side,
+  body.presentation .attn-panel,
+  body.presentation .moe-panel { display: none !important; }
+  body.presentation .guide-panel { border-color: rgba(34, 211, 238, .45); box-shadow: 0 0 0 1px rgba(34,211,238,.2); }
+  body.presentation .guide-step h3 { font-size: 1.25rem; }
+  body.presentation .guide-step p, body.presentation .guide-note p { font-size: .96rem; line-height: 1.55; }
+  body.presentation .layout { grid-template-columns: 1fr; }
+  body.presentation .report-panel { margin-top: 12px; }
+
   /* ---------- Cards ---------- */
   .card {
     background: var(--panel);
@@ -621,6 +661,23 @@
   @media (prefers-reduced-motion: reduce) {
     * { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
   }
+
+  .print-only { display: none; }
+  @media print {
+    :root { --bg: #fff; --panel: #fff; --text: #111; --muted: #333; --dim: #555; --border: #ccc; }
+    body { background: #fff !important; color: #111; padding: 0; }
+    .card { box-shadow: none; backdrop-filter: none; border: 1px solid #ccc; }
+    .hero .logo, .intent, .controls, .statusbar, .layout, .stream-panel, .attn-panel, .moe-panel,
+    .guide-panel, #help-pop, .report-actions, .compare-tabs, .compare-controls, .ghost-btn,
+    .help, .caret, .badge, .shape-picker { display: none !important; }
+    .report-panel, .ablation-panel:not([hidden]), .compare-panel:not([hidden]) {
+      display: block !important; margin: 0 0 12px; padding: 12px; break-inside: avoid;
+    }
+    .print-only { display: block !important; }
+    .report, .report b, .compare-snapshot-text, .ablation-text { color: #111 !important; }
+    .report-grid .stat, .compare-table th, .compare-table td, .ablation-col { border-color: #ccc; background: #fff; }
+    a { color: #111; }
+  }
 </style>
 </head>
 <body>
@@ -697,7 +754,44 @@
   <p class="intent-status" id="intent-status" aria-live="polite" hidden></p>
 </section>
 
+<section class="panel card guide-panel" id="guide-panel" hidden aria-labelledby="guide-title">
+  <div class="panel-head">
+    <h2 id="guide-title">Guía de clase</h2>
+    <div class="report-actions">
+      <button type="button" class="ghost-btn" id="guide-prev" disabled>Anterior</button>
+      <span class="hint" id="guide-progress">—</span>
+      <button type="button" class="ghost-btn" id="guide-next">Siguiente</button>
+      <button type="button" class="ghost-btn" id="guide-present" aria-pressed="false">Presentación</button>
+      <button type="button" class="ghost-btn" id="guide-reset-student">Reiniciar alumno</button>
+      <button type="button" class="ghost-btn" id="guide-close">Cerrar</button>
+    </div>
+  </div>
+  <p class="muted" id="guide-lead"></p>
+  <div class="guide-body">
+    <div class="guide-step">
+      <div class="guide-step-kicker" id="guide-step-kicker">Paso</div>
+      <h3 id="guide-step-title"></h3>
+      <p id="guide-step-text"></p>
+    </div>
+    <div class="guide-notes">
+      <div class="guide-note"><b>Pregunta para el grupo</b><p id="guide-question"></p></div>
+      <div class="guide-note warn"><b>No concluir</b><p id="guide-warning"></p></div>
+    </div>
+  </div>
+</section>
+
 <section class="controls card">
+  <div class="control">
+    <div class="label-row"><label for="preset">Preset</label><button type="button" class="help" data-help="preset" aria-label="Ayuda: Preset" aria-expanded="false">?</button></div>
+    <select id="preset" title="Configuraciones de clase listas para usar">
+      <option value="">Manual</option>
+      <option value="act1">Actividad 1 · palabra por palabra</option>
+      <option value="act2">Actividad 2 · recorrer capas</option>
+      <option value="act3">Actividad 3 · atención</option>
+      <option value="act4">Actividad 4 · ablación</option>
+      <option value="act5">Actividad 5 · ruteo MoE</option>
+    </select>
+  </div>
   <div class="control">
     <div class="label-row"><label for="model">Modelo</label><button type="button" class="help" data-help="model" aria-label="Ayuda: Modelo" aria-expanded="false">?</button></div>
     <select id="model" title="Modelo"></select>
@@ -791,6 +885,8 @@
       </label>
       <span id="heatmap-scale">global · —</span>
     </div>
+    <div class="context-cue"><b>Pregunta:</b> ¿esta neurona se activa igual con todos los tokens o solo con algunos?</div>
+    <div class="context-cue warn"><b>No concluir:</b> una activación alta no prueba que la neurona “entienda” una idea; la posición en el mapa es arbitraria.</div>
   </section>
 
   <aside class="side">
@@ -849,6 +945,8 @@
     </div>
     <div id="moe-load"></div>
   </div>
+  <div class="context-cue"><b>Pregunta:</b> si algunos expertos casi no se eligen, ¿eso significa que son inútiles?</div>
+  <div class="context-cue warn"><b>No concluir:</b> MoE ahorra cómputo por token, no memoria. En modelos aleatorios, el ruteo no muestra especialización aprendida.</div>
 </section>
 
 <section class="panel card attn-panel">
@@ -888,9 +986,22 @@
       <div class="muted small">Cada fila es un ayudante y cada columna una palabra del texto. Cuanto más brillante la celda, más se fija ahí. Un punto tenue no significa «cero»: solo que esa palabra no entró entre las 8 más fuertes.</div>
     </div>
   </div>
+  <div class="context-cue"><b>Pregunta:</b> ¿en qué palabras se fija el modelo para decidir el siguiente token?</div>
+  <div class="context-cue warn"><b>No concluir:</b> atención alta no es una explicación completa de la decisión; solo muestra dónde se puso peso.</div>
   <div id="attn-empty" class="muted" hidden>
     Este modelo no expone patrones de atención en el bridge; el resto del visualizador funciona igual.
   </div>
+</section>
+
+<section class="panel card" id="logit-lens-panel">
+  <div class="panel-head">
+    <h2>Logit lens</h2>
+    <span class="hint" id="logit-lens-hint">predicción top-k por capa para el último token</span>
+  </div>
+  <div id="logit-lens-empty" class="muted">Genera un token para ver cómo cambia la predicción por capa.</div>
+  <div id="logit-lens" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;"></div>
+  <div class="context-cue"><b>Pregunta:</b> ¿en qué capa aparece por primera vez la respuesta final entre las más probables?</div>
+  <div class="context-cue warn"><b>No concluir:</b> logit lens es una aproximación; una capa puede tener información que no se refleja linealmente en el unembed final.</div>
 </section>
 
 <section class="panel card stream-panel">
@@ -925,6 +1036,12 @@
     </div>
   </div>
   <div class="muted small" id="ablation-summary"></div>
+  <div class="muted small" id="ablation-delta-summary" style="white-space:pre-wrap;margin-top:8px"></div>
+  <div class="report-actions" style="margin-top:10px; justify-content:flex-start;">
+    <button id="ablation-compare" class="ghost-btn" hidden>Comparar activaciones</button>
+  </div>
+  <div class="context-cue"><b>Pregunta:</b> si el texto no cambió, ¿eso prueba que la neurona no importa?</div>
+  <div class="context-cue warn"><b>No concluir:</b> una ablación local no explica todo el comportamiento; el modelo puede compensar o la neurona puede importar en otros prompts.</div>
 </section>
 
 <section class="panel card report-panel">
@@ -933,6 +1050,8 @@
     <div class="report-actions">
       <span id="compare-hint" class="hint compare-hint" hidden></span>
       <button id="copy-report" class="ghost-btn" title="Copiar el informe al portapapeles">Copiar</button>
+      <button id="print-report" class="ghost-btn" disabled title="Imprimir o guardar como PDF el informe de la corrida">Imprimir</button>
+      <button id="export-manifest" class="ghost-btn" disabled title="Descargar el manifiesto JSON de la corrida (modelo, versiones, semilla y parámetros)">Manifiesto</button>
       <button id="export-csv" class="ghost-btn" disabled title="Descargar en CSV las neuronas de la capa visible durante toda la generación (requiere activar «todas las capas» antes de generar)">CSV capa</button>
       <button id="export-all-csv" class="ghost-btn" disabled title="Descargar todas las capas en un único CSV (requiere activar «todas las capas» antes de generar)">CSV todas</button>
       <button id="export-parquet" class="ghost-btn" disabled title="Descargar todas las capas en Parquet (requiere activar «todas las capas» antes de generar)">Parquet</button>
@@ -940,6 +1059,7 @@
       <button id="compare-runs" class="ghost-btn" disabled title="Comparar A con la generación actual; requiere capturar todas las capas en ambas">Comparar</button>
     </div>
   </div>
+  <div id="print-header" class="print-only"></div>
   <div id="report" class="report">
     <p class="muted">Pulsa <b>Generar</b> y aquí aparecerá un informe en lenguaje claro con lo que ocurrió por dentro.</p>
   </div>
@@ -967,6 +1087,8 @@
       title="Mostrar la diferencia B − A en el mapa principal">Ver diff en heatmap</button>
   </div>
   <div id="compare-body" class="report"></div>
+  <div class="context-cue"><b>Pregunta:</b> el cambio que ves, ¿se debe al prompt, al muestreo, al modelo o a una neurona concreta?</div>
+  <div class="context-cue warn"><b>No concluir:</b> en modelos o arquitecturas distintas, compara métricas normalizadas; no índices de neurona/experto.</div>
 </section>
 
 <details class="explainer card">
@@ -1112,6 +1234,7 @@
   };
   let selectedLayer = 0;
   let selectedNeuron = null;
+  let ablationSelection = [];
   let scaleMax = 1;
   let prev = {}, curr = {}, topkData = {};
   let routingData = {};
@@ -1164,6 +1287,7 @@
     // llega un `step`; así el heatmap no queda vacío entre clic y respuesta.
     selectedLayer = clamp(layer, 0, META.layers - 1);
     selectedNeuron = null;
+    ablationSelection = [];
     spark = [];
     ensureLayoutForLayer();
     if (Array.isArray(values) && values.length) {
@@ -1296,6 +1420,7 @@
   const sendBtn = document.getElementById('send');
   const promptInput = document.getElementById('prompt');
   const tokensInput = document.getElementById('tokens');
+  const presetSelect = document.getElementById('preset');
   const modelSelect = document.getElementById('model');
   const modeSelect = document.getElementById('mode');
   const temperatureInput = document.getElementById('temperature');
@@ -1308,6 +1433,20 @@
   const intentExploreBtn = document.getElementById('intent-explore');
   const intentCompareBtn = document.getElementById('intent-compare');
   const intentStatus = document.getElementById('intent-status');
+  const guidePanel = document.getElementById('guide-panel');
+  const guideTitle = document.getElementById('guide-title');
+  const guideLead = document.getElementById('guide-lead');
+  const guideStepKicker = document.getElementById('guide-step-kicker');
+  const guideStepTitle = document.getElementById('guide-step-title');
+  const guideStepText = document.getElementById('guide-step-text');
+  const guideQuestion = document.getElementById('guide-question');
+  const guideWarning = document.getElementById('guide-warning');
+  const guideProgress = document.getElementById('guide-progress');
+  const guidePrev = document.getElementById('guide-prev');
+  const guideNext = document.getElementById('guide-next');
+  const guidePresentBtn = document.getElementById('guide-present');
+  const guideResetStudentBtn = document.getElementById('guide-reset-student');
+  const guideClose = document.getElementById('guide-close');
   const modelBadge = document.getElementById('model-badge');
   const chipModel = document.getElementById('chip-model');
   const chipArch = document.getElementById('chip-arch');
@@ -1344,6 +1483,8 @@
   const attnGrid = document.querySelector('.attn-grid');
   const reportEl = document.getElementById('report');
   const copyReportBtn = document.getElementById('copy-report');
+  const printReportBtn = document.getElementById('print-report');
+  const exportManifestBtn = document.getElementById('export-manifest');
   const exportCsvBtn = document.getElementById('export-csv');
   const exportAllCsvBtn = document.getElementById('export-all-csv');
   const exportParquetBtn = document.getElementById('export-parquet');
@@ -1369,7 +1510,11 @@
   const ablationAfter = document.getElementById('ablation-after');
   const ablationAfterMeta = document.getElementById('ablation-after-meta');
   const ablationSummary = document.getElementById('ablation-summary');
+  const ablationDeltaSummaryEl = document.getElementById('ablation-delta-summary');
+  const logitLensEl = document.getElementById('logit-lens');
+  const logitLensEmptyEl = document.getElementById('logit-lens-empty');
   const ablationExitBtn = document.getElementById('ablation-exit');
+  const ablationCompareBtn = document.getElementById('ablation-compare');
 
   function setBadge(state, text) {
     modelBadge.className = `badge ${state}`;
@@ -1675,14 +1820,17 @@
     }
     hctx.restore();
 
-    // Anillo de la neurona seleccionada
-    if (selectedNeuron !== null && selectedNeuron < n) {
+    // Anillo de la(s) neurona(s) seleccionada(s)
+    const selectedSet = new Set(ablationSelection.length ? ablationSelection : (selectedNeuron != null ? [selectedNeuron] : []));
+    if (selectedSet.size) {
       hctx.save();
       hctx.strokeStyle = '#ffffff';
       hctx.lineWidth = 2.5;
       hctx.shadowColor = '#22d3ee';
       hctx.shadowBlur = 12;
-      hctx.strokeRect(xs[selectedNeuron] * CELL - 1.5, ys[selectedNeuron] * CELL - 1.5, CELL + 1, CELL + 1);
+      for (const idx of selectedSet) {
+        if (idx < n) hctx.strokeRect(xs[idx] * CELL - 1.5, ys[idx] * CELL - 1.5, CELL + 1, CELL + 1);
+      }
       hctx.restore();
     }
 
@@ -1950,7 +2098,8 @@
       : `capa ${selectedLayer} · ${expert ? 'peso del router' : 'valor con signo'}`;
     topkEl.innerHTML = pairs.map(([idx, v]) => {
       const width = Math.max(2, Math.round(Math.abs(v) / max * 100));
-      const sel = idx === selectedNeuron ? ' sel' : '';
+      const selectedSet = new Set(ablationSelection.length ? ablationSelection : (selectedNeuron != null ? [selectedNeuron] : []));
+      const sel = selectedSet.has(idx) ? ' sel' : '';
       return `<button class="topk-row${sel}" data-neuron="${idx}">
         <span class="idx">#${idx}</span>
         <span class="bar"><i style="width:${width}%"></i></span>
@@ -1959,42 +2108,65 @@
     }).join('');
   }
 
-  function selectNeuron(i) {
-    selectedNeuron = i;
+  function setAblationSelection(neurons) {
+    const unique = [...new Set(neurons.filter((n) => Number.isInteger(n) && n >= 0))];
+    ablationSelection = unique;
+  }
+
+  function selectNeuron(i, opts = {}) {
+    const toggle = Boolean(opts.toggle);
+    if (toggle) {
+      const set = new Set(ablationSelection);
+      if (set.has(i)) set.delete(i); else set.add(i);
+      ablationSelection = [...set];
+      selectedNeuron = set.has(i) ? i : (ablationSelection[ablationSelection.length - 1] ?? null);
+    } else {
+      selectedNeuron = i;
+      ablationSelection = i == null ? [] : [i];
+    }
     const diff = diffHeatmapActive();
-    spark = diff ? diffSeriesFor(i) : [];
-    if (!diff) {
+    spark = [];
+    if (selectedNeuron != null && !diff) {
       const key = `layer_${selectedLayer}`;
-      spark.push((curr[key] && curr[key][i]) || 0);
+      spark.push((curr[key] && curr[key][selectedNeuron]) || 0);
+    } else if (selectedNeuron != null && diff) {
+      spark = diffSeriesFor(selectedNeuron);
     }
     renderTopk();
     updateDetail();
     needsDraw = true;
   }
 
+  function selectedAblationNeurons() {
+    if (ablationSelection.length) return ablationSelection.slice();
+    return selectedNeuron == null ? [] : [selectedNeuron];
+  }
+
   function updateAblationButton() {
     const unavailableDiff = diffHeatmapActive();
-    const canAblate = Boolean(
-      selectedNeuron !== null && !running && !unavailableDiff && lastNormalRun
-    );
+    const selected = selectedAblationNeurons();
+    const canAblate = Boolean(selected.length && !running && !unavailableDiff && lastNormalRun);
     ablateBtn.disabled = !canAblate;
     const unit = unitSingular();
-    ablateBtn.textContent = isMoeLayer() ? 'Apagar experto y regenerar' : 'Ablar y regenerar';
-    if (selectedNeuron === null) {
-      ablateNote.textContent = `Selecciona un ${unit} para probar una ablación.`;
+    const plural = selected.length !== 1;
+    ablateBtn.textContent = isMoeLayer()
+      ? (plural ? 'Apagar expertos y regenerar' : 'Apagar experto y regenerar')
+      : (plural ? 'Ablar grupo y regenerar' : 'Ablar y regenerar');
+    if (!selected.length) {
+      ablateNote.textContent = `Selecciona un ${unit} para probar una ablación. Cmd/Ctrl+clic para seleccionar varios.`;
       ablateBtn.title = `Selecciona un ${unit} del mapa o del ranking`;
     } else if (unavailableDiff) {
-      ablateNote.textContent = `Sal del diff del heatmap para ablacionar un ${unit} real.`;
+      ablateNote.textContent = `Sal del diff del heatmap para ablacionar ${plural ? 'esas unidades' : `un ${unit} real`}.`;
       ablateBtn.title = 'La ablación no está disponible sobre el diff';
     } else if (!lastNormalRun) {
       ablateNote.textContent = 'Genera una pasada normal antes de ablacionar.';
       ablateBtn.title = 'Necesitas una pasada normal de referencia';
     } else {
       ablateNote.textContent =
-        `Capa ${selectedLayer} · ${unit} ${selectedNeuron}. Repite el prompt y el muestreo de la pasada base.`;
-      ablateBtn.title = isMoeLayer()
-        ? `Quitar el experto ${selectedNeuron} de la capa ${selectedLayer} y regenerar`
-        : `Apagar la neurona ${selectedNeuron} de la capa ${selectedLayer} y regenerar`;
+        `Capa ${selectedLayer} · ${selected.length} ${plural ? unitPlural() : unit} ` +
+        `(${selected.slice(0, 6).join(', ')}${selected.length > 6 ? ', …' : ''}). ` +
+        `Cmd/Ctrl+clic agrega o quita.`;
+      ablateBtn.title = `Apagar ${selected.length} ${plural ? unitPlural() : unit} y regenerar`;
     }
   }
 
@@ -2018,7 +2190,8 @@
   }
 
   function regenerateWithAblation() {
-    if (running || selectedNeuron === null || !lastNormalRun) return;
+    const neurons = selectedAblationNeurons();
+    if (running || !neurons.length || !lastNormalRun) return;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       statusEl.textContent = 'El WebSocket no está conectado; espera a que se reconecte.';
       return;
@@ -2038,11 +2211,12 @@
     };
     pendingAblation = {
       layer: selectedLayer,
-      neuron: selectedNeuron,
+      neuron: neurons[0],
+      neurons,
       baseline,
     };
     ablationView = {
-      spec: { layer: selectedLayer, neuron: selectedNeuron },
+      spec: { layer: selectedLayer, neuron: neurons[0], neurons },
       baseline,
       result: null,
       error: '',
@@ -2052,20 +2226,78 @@
     send();
   }
 
+  function ablationDeltaSummary(baseline, ablated) {
+    if (!baseline?.steps?.length || !ablated?.steps?.length) return '';
+    const stepCount = Math.min(baseline.steps.length, ablated.steps.length);
+    if (!stepCount) return '';
+    const threshold = 0.2;
+    let above = 0;
+    let total = 0;
+    const top = [];
+    const layerKeys = new Set();
+    for (const step of baseline.steps.slice(0, stepCount)) {
+      Object.keys(step.layers || {}).forEach((k) => layerKeys.add(k));
+    }
+    for (const key of [...layerKeys].sort((a, b) => Number(a.split('_')[1]) - Number(b.split('_')[1]))) {
+      const layer = Number(key.split('_')[1]);
+      let n = 0;
+      for (let s = 0; s < stepCount; s++) {
+        const a = baseline.steps[s]?.layers?.[key];
+        const b = ablated.steps[s]?.layers?.[key];
+        if (a && b && typeof a.length === 'number' && typeof b.length === 'number') { n = Math.min(a.length, b.length); break; }
+      }
+      if (!n) continue;
+      const maxAbs = new Float32Array(n);
+      for (let s = 0; s < stepCount; s++) {
+        const a = baseline.steps[s]?.layers?.[key];
+        const b = ablated.steps[s]?.layers?.[key];
+        if (!a || !b || typeof a.length !== 'number' || typeof b.length !== 'number') continue;
+        for (let i = 0; i < n; i++) {
+          const d = Math.abs((Number(b[i]) || 0) - (Number(a[i]) || 0));
+          if (d > maxAbs[i]) maxAbs[i] = d;
+        }
+      }
+      const isExp = isMoeLayer(layer);
+      const unitLabel = isExp ? 'experto' : 'neurona';
+      for (let i = 0; i < n; i++) {
+        const v = maxAbs[i];
+        total++;
+        if (v >= threshold) above++;
+        if (top.length < 8 || v > top[top.length - 1].delta) {
+          top.push({ layer, unit: i, delta: v, unitLabel });
+          top.sort((x, y) => y.delta - x.delta);
+          if (top.length > 8) top.length = 8;
+        }
+      }
+    }
+    if (!total) return '';
+    const lines = [`Resumen de cambios (max |Δ| por unidad, ${stepCount} pasos, umbral ${threshold}):`];
+    lines.push(`- Unidades con |Δ| >= ${threshold}: ${above} de ${total}`);
+    lines.push('- Mayores cambios:');
+    for (const item of top) {
+      lines.push(`  · capa ${item.layer} ${item.unitLabel} ${item.unit}: Δ ${item.delta.toFixed(3)}`);
+    }
+    return lines.join('\n');
+  }
+
   function renderAblation() {
     if (!ablationView) {
       ablationPanel.hidden = true;
+      if (ablationDeltaSummaryEl) ablationDeltaSummaryEl.textContent = '';
       return;
     }
     const view = ablationView;
     const spec = view.spec;
+    const neurons = Array.isArray(spec.neurons) && spec.neurons.length ? spec.neurons : [spec.neuron];
     const isExpert = isMoeLayer(spec.layer);
     const unit = isExpert ? 'experto' : 'neurona';
-    const unitPhrase = isExpert ? 'el experto apagado' : 'la neurona apagada';
+    const units = isExpert ? 'expertos' : 'neuronas';
+    const plural = neurons.length !== 1;
+    const unitPhrase = plural ? `los ${units} apagados` : (isExpert ? 'el experto apagado' : 'la neurona apagada');
     const afterTitle = document.getElementById('ablation-after-title');
-    if (afterTitle) afterTitle.textContent = isExpert ? 'Experto apagado' : 'Neurona apagada';
+    if (afterTitle) afterTitle.textContent = plural ? (isExpert ? 'Expertos apagados' : 'Neuronas apagadas') : (isExpert ? 'Experto apagado' : 'Neurona apagada');
     ablationPanel.hidden = false;
-    ablationTitle.textContent = `Ablación · capa ${spec.layer} · ${unit} ${spec.neuron}`;
+    ablationTitle.textContent = `Ablación · capa ${spec.layer} · ${plural ? units : unit} ${neurons.join(', ')}`;
     const beforeText = view.baseline.text || '';
     const afterText = view.result ? (view.result.text || '') : '';
     ablationBefore.textContent = beforeText || '(sin texto)';
@@ -2094,7 +2326,7 @@
     } else if (!view.result) {
       ablationAfterMeta.textContent = 'generando…';
       ablationAfterMeta.className = 'ablation-tag';
-      tag = `Misma prompt, modelo y parámetros; solo cambia ${isExpert ? 'el experto apagado' : 'la neurona apagada'}.` + sampleNote;
+      tag = `Misma prompt, modelo y parámetros; solo cambia ${unitPhrase}.` + sampleNote;
     } else {
       const same = view.result.text === view.baseline.text;
       ablationAfterMeta.textContent = same ? 'texto idéntico' : 'texto distinto';
@@ -2103,7 +2335,54 @@
         ? 'El texto generado no cambió con la ablación.'
         : 'El texto generado cambió con la ablación.') + sampleNote;
     }
+    const canCompareAblation = Boolean(
+      !running &&
+      view.result &&
+      lastNormalRun &&
+      Array.isArray(lastNormalRun.steps) &&
+      lastNormalRun.steps.length &&
+      capturedSteps.length &&
+      report.captureAll &&
+      lastNormalRun.captureAll
+    );
+    if (view.result && !canCompareAblation) {
+      tag += ' Para comparar activaciones, generá la baseline y la ablación con «todas las capas».';
+    }
     ablationSummary.textContent = tag;
+    if (ablationDeltaSummaryEl) {
+      ablationDeltaSummaryEl.textContent = canCompareAblation
+        ? ablationDeltaSummary(lastNormalRun, snapshotGeneration())
+        : '';
+    }
+    ablationCompareBtn.hidden = !canCompareAblation;
+    ablationCompareBtn.disabled = !canCompareAblation;
+    ablationCompareBtn.title = canCompareAblation
+      ? 'Abrir el comparador A/B con la baseline y la ablación'
+      : 'Generá la baseline y la ablación con «todas las capas» para comparar activaciones';
+  }
+
+  function renderLogitLens(data) {
+    if (!logitLensEl || !logitLensEmptyEl) return;
+    const layers = data && data.layers ? data.layers : null;
+    const keys = layers ? Object.keys(layers).sort((a, b) => Number(a.split('_')[1]) - Number(b.split('_')[1])) : [];
+    if (!keys.length) {
+      logitLensEl.innerHTML = '';
+      logitLensEmptyEl.hidden = false;
+      return;
+    }
+    logitLensEmptyEl.hidden = true;
+    logitLensEl.innerHTML = keys.map((key) => {
+      const layer = key.split('_')[1];
+      const preds = Array.isArray(layers[key]) ? layers[key] : [];
+      const rows = preds.map((p, i) => {
+        const token = escapeHtml((p.token ?? '').replace(/\n/g, '\\n'));
+        const prob = Number(p.prob || 0);
+        const pct = (prob * 100).toFixed(1);
+        const weight = i === 0 ? 'font-weight:600;' : '';
+        return `<div style="display:flex;justify-content:space-between;gap:8px;${weight}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${token}</span><span style="color:#64748b">${pct}%</span></div>`;
+      }).join('');
+      return `<div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px;background:#fff"><div style="font-size:12px;color:#475569;margin-bottom:4px">Capa ${layer}</div>${rows || '<div class="muted">—</div>'}</div>`;
+    }).join('');
   }
 
   function updateDetail() {
@@ -2388,12 +2667,12 @@
   heatmap.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; });
   heatmap.addEventListener('click', (e) => {
     const i = neuronAtEvent(e);
-    if (i >= 0) selectNeuron(i);
+    if (i >= 0) selectNeuron(i, { toggle: e.metaKey || e.ctrlKey });
   });
 
   topkEl.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-neuron]');
-    if (btn) selectNeuron(parseInt(btn.dataset.neuron, 10));
+    if (btn) selectNeuron(parseInt(btn.dataset.neuron, 10), { toggle: e.metaKey || e.ctrlKey });
   });
 
   attnHeadsEl.addEventListener('click', (e) => {
@@ -2493,12 +2772,16 @@
     }
 
     if (r.ablation) {
+      const neurons = Array.isArray(r.ablation.neurons) && r.ablation.neurons.length
+        ? r.ablation.neurons
+        : [r.ablation.neuron];
+      const plural = neurons.length !== 1;
       const ablationPhrase = reportMoe
-        ? `el <b>experto ${r.ablation.neuron}</b>`
-        : `la <b>neurona ${r.ablation.neuron}</b>`;
+        ? (plural ? `los <b>expertos ${neurons.join(', ')}</b>` : `el <b>experto ${neurons[0]}</b>`)
+        : (plural ? `las <b>neuronas ${neurons.join(', ')}</b>` : `la <b>neurona ${neurons[0]}</b>`);
       parts.push(
         `<p class="report-note">Ablación activa: ${ablationPhrase} de la ` +
-        `<b>capa ${r.ablation.layer}</b> se ${reportMoe ? 'quitó del ruteo' : 'forzó a 0'} durante ` +
+        `<b>capa ${r.ablation.layer}</b> se ${reportMoe ? 'quitaron del ruteo' : plural ? 'forzaron a 0' : 'forzó a 0'} durante ` +
         `toda la generación. Las activaciones mostradas ya incluyen ese cambio.</p>`
       );
     }
@@ -2657,8 +2940,58 @@
     return rows;
   }
 
+  function currentManifest() {
+    if (META.manifest && typeof META.manifest === 'object') {
+      return {
+        ...META.manifest,
+        client: {
+          user_agent: navigator.userAgent,
+          url: location.href,
+          captured_at: new Date().toISOString(),
+        },
+      };
+    }
+    if (!report.modelKey && !META.model) return null;
+    return {
+      schema_version: 1,
+      generated_at: new Date().toISOString(),
+      runtime: { app: 'visualizador-neuronas', client: navigator.userAgent },
+      model: {
+        key: report.modelKey || META.model,
+        label: report.modelLabel || META.model_label,
+        architecture: report.architecture || META.architecture || 'dense',
+        unit: report.unit || META.unit || 'neuron',
+        n_layers: report.layers || META.layers,
+        neurons_per_layer: report.neurons || META.neurons_per_layer,
+        n_experts: report.nExperts || META.n_experts,
+        router_top_k: report.routerTopK || META.router_top_k,
+        module_path: META.module_path || '',
+      },
+      request: {
+        prompt: report.prompt,
+        tokens: report.requested,
+        seed: report.seed,
+        capture_all: Boolean(report.captureAll),
+        selected_layer: selectedLayer,
+        ablation: report.ablation,
+        params: report.sampling ? { ...report.sampling } : null,
+      },
+      active_params: report.activeParams || META.active_params || null,
+    };
+  }
+
   function updateExportButtons() {
     const hasSteps = capturedSteps.length > 0 && !running;
+    const manifest = currentManifest();
+    const canPrint = Boolean((manifest || report.tokens) && !running);
+    printReportBtn.disabled = !canPrint;
+    printReportBtn.title = canPrint
+      ? 'Imprimir o guardar como PDF el informe de la corrida'
+      : 'Genera una corrida para imprimir el informe';
+    exportManifestBtn.disabled = !manifest || running;
+    exportManifestBtn.title = manifest
+      ? 'Descargar el manifiesto JSON de la corrida (modelo, versiones, semilla y parámetros)'
+      : 'Genera una corrida para descargar su manifiesto';
     exportCsvBtn.disabled = !hasSteps;
     exportCsvBtn.title = hasSteps
       ? `Descargar en CSV ${unitPlural()} de la capa visible (${selectedLayer}) durante toda la generación`
@@ -2704,6 +3037,15 @@
 
   function csvFilename(layers) {
     return exportFilename(layers, 'csv');
+  }
+
+  function downloadManifest() {
+    const manifest = currentManifest();
+    if (!manifest) return;
+    const blob = new Blob([JSON.stringify(manifest, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    saveBlob(blob, exportFilename([selectedLayer], 'manifest.json'));
   }
 
   async function downloadCsv(layers, button) {
@@ -2962,7 +3304,7 @@
     return header.toUint8Array();
   }
 
-  function parquetFooter(rows, columns, totalSize) {
+  function parquetFooter(rows, columns, totalSize, metadata = null) {
     const writer = new ThriftCompact();
     const leaves = [
       { type: PARQUET.INT32, repetition: PARQUET.REQUIRED, name: 'step' },
@@ -3006,6 +3348,22 @@
     writer.field(3, THRIFT.I64);
     writer.i64(rows);
     writer.endStruct();
+
+    if (metadata && typeof metadata === 'object') {
+      const entries = Object.entries(metadata).filter(([, value]) => value != null);
+      if (entries.length) {
+        writer.field(5, THRIFT.LIST);
+        writer.listHeader(entries.length, THRIFT.STRUCT);
+        for (const [key, value] of entries) {
+          writer.startStruct();
+          writer.field(1, THRIFT.STRING);
+          writer.string(key);
+          writer.field(2, THRIFT.STRING);
+          writer.string(typeof value === 'string' ? value : JSON.stringify(value));
+          writer.endStruct();
+        }
+      }
+    }
 
     writer.field(6, THRIFT.STRING);
     writer.string('visualizador-neuronas');
@@ -3134,7 +3492,15 @@
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
 
-    const footer = parquetFooter(rows, columns, offset - 4);
+    const manifest = currentManifest();
+    const metadata = manifest
+      ? {
+          'visualizador.manifest': JSON.stringify(manifest),
+          'visualizador.model': manifest.model?.key || '',
+          'visualizador.seed': manifest.request?.seed ?? '',
+        }
+      : null;
+    const footer = parquetFooter(rows, columns, offset - 4, metadata);
     const footerLength = new Uint8Array(4);
     new DataView(footerLength.buffer).setUint32(0, footer.length, true);
     parts.push(footer, footerLength, parquetMagic);
@@ -3687,8 +4053,12 @@
         ? `límite de ${snapshot.requested || '—'}`
         : (snapshot.stopped || '—'));
     const ablation = snapshot.ablation
-      ? `capa ${snapshot.ablation.layer} · ` +
-        `${snapshotUnitLabel(snapshot, false)} ${snapshot.ablation.neuron}`
+      ? (() => {
+          const neurons = Array.isArray(snapshot.ablation.neurons) && snapshot.ablation.neurons.length
+            ? snapshot.ablation.neurons
+            : [snapshot.ablation.neuron];
+          return `capa ${snapshot.ablation.layer} · ${snapshotUnitLabel(snapshot, neurons.length !== 1)} ${neurons.join(', ')}`;
+        })()
       : 'no';
     const parts = [];
     parts.push(
@@ -4023,6 +4393,7 @@
     topkData = data.top || {};
     if (data.attention) attnData = data.attention;
     if (data.routing) updateRouting(data.routing);
+    if (data.logit_lens) renderLogitLens(data.logit_lens);
     const text = data.delta ?? data.token ?? '';
     const tokenLabel = text.trim() ? text : '␣';
 
@@ -4248,11 +4619,16 @@
         curr = {};
         topkData = {};
         selectedNeuron = null;
+        ablationSelection = [];
         // En una ablación conservamos la unidad elegida para que el detalle
         // muestre su valor real (0) mientras se regenera.
         if (data.ablation && ablationView) {
           selectedLayer = data.ablation.layer;
-          selectedNeuron = data.ablation.neuron;
+          const neurons = Array.isArray(data.ablation.neurons)
+            ? data.ablation.neurons
+            : [data.ablation.neuron];
+          setAblationSelection(neurons);
+          selectedNeuron = ablationSelection[ablationSelection.length - 1] ?? null;
         }
         spark = [];
         tokenCount = 0;
@@ -4272,6 +4648,7 @@
         attnData = { tokens: [], layers: {} };
         setAttnAvailability(attnMeta.available);
         renderAttnHeads();
+        renderLogitLens(null);
         report.modelLabel = data.model_label;
         report.modelKey = data.model || modelSelect.value;
         report.layers = META.layers;
@@ -4362,6 +4739,22 @@
             sampling: { ...(report.sampling || {}) },
             captureAll: report.captureAll,
             seed: report.seed,
+            layers: report.layers || META.layers,
+            neurons: report.neurons || META.neurons_per_layer,
+            architecture: report.architecture || META.architecture || 'dense',
+            unit: report.unit || META.unit || 'neuron',
+            nExperts: report.nExperts || META.n_experts,
+            routerTopK: report.routerTopK || META.router_top_k,
+            activeParams: report.activeParams || META.active_params || null,
+            layersMeta: (META.layers_meta || []).map((info) => ({ ...info })),
+            modulePath: META.module_path || '',
+            routingLoad: Object.fromEntries(
+              Object.entries(routingLoad).map(([key, counts]) => [key, counts.slice()])
+            ),
+            routingSteps: routingLoadSteps,
+            elapsed: report.elapsed,
+            run: runSerial,
+            steps: report.captureAll ? capturedSteps.slice() : [],
           };
         }
         updateAblationButton();
@@ -4419,6 +4812,8 @@
     attnData = { tokens: [], layers: {} };
     attnGeom = null;
     needsAttnDraw = true;
+    renderLogitLens(null);
+    META.manifest = null;
     report = emptyReport();
     report.prompt = prompt;
     report.requested = tokens;
@@ -4426,7 +4821,7 @@
     report.sampling = params;
     report.captureAll = captureAllInput.checked;
     report.ablation = ablation
-      ? { layer: ablation.layer, neuron: ablation.neuron }
+      ? { layer: ablation.layer, neuron: ablation.neuron, neurons: ablation.neurons || [ablation.neuron] }
       : null;
     if (!ablation) {
       ablationView = null;
@@ -4454,7 +4849,9 @@
       params,
       capture_all: captureAllInput.checked,
       seed,
-      ablation: ablation ? { layer: ablation.layer, neuron: ablation.neuron } : null,
+      ablation: ablation
+        ? { layer: ablation.layer, neuron: ablation.neuron, neurons: ablation.neurons || [ablation.neuron] }
+        : null,
     }));
   }
 
@@ -4465,6 +4862,17 @@
   ablationExitBtn.addEventListener('click', () => {
     ablationView = null;
     renderAblation();
+  });
+  ablationCompareBtn.addEventListener('click', () => {
+    if (!lastNormalRun || !Array.isArray(lastNormalRun.steps) || !lastNormalRun.steps.length) return;
+    if (!capturedSteps.length) return;
+    const baseline = { ...lastNormalRun, steps: lastNormalRun.steps };
+    const current = snapshotGeneration();
+    snapshotA = baseline;
+    compareStep = 'mean';
+    populateCompareSteps(baseline, current);
+    showComparison(baseline, current);
+    comparePanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
   function setIntent(next) {
     const comparing = next === 'compare';
@@ -4525,11 +4933,37 @@
     }
     setTimeout(() => { copyReportBtn.textContent = 'Copiar'; }, 1500);
   });
+  function printReport() {
+    const manifest = currentManifest();
+    const header = document.getElementById('print-header');
+    if (header) {
+      const m = manifest || {};
+      const model = m.model || {};
+      const req = m.request || {};
+      const runtime = m.runtime || {};
+      const parts = [
+        `<div><b>Modelo:</b> ${escapeHtml(model.label || model.key || '—')} (${escapeHtml(model.hf_id || '—')})</div>`,
+        `<div><b>Arquitectura:</b> ${escapeHtml(model.architecture || '—')} · <b>Dispositivo:</b> ${escapeHtml(model.device || '—')} · <b>dtype:</b> ${escapeHtml(model.dtype || '—')}</div>`,
+        `<div><b>Semilla:</b> ${escapeHtml(String(req.seed ?? '—'))} · <b>Captura completa:</b> ${req.capture_all ? 'sí' : 'no'} · <b>Fecha:</b> ${escapeHtml(m.generated_at || new Date().toISOString())}</div>`,
+        `<div><b>Runtime:</b> Python ${escapeHtml(runtime.python || '—')} · Torch ${escapeHtml(runtime.torch || '—')} · Transformers ${escapeHtml(runtime.transformers || '—')} · TransformerLens ${escapeHtml(runtime.transformer_lens || '—')}</div>`,
+      ];
+      header.innerHTML = `<div style="font-size:12px;line-height:1.5;margin:0 0 10px;padding:8px;border:1px solid #ccc;">${parts.join('')}</div>`;
+    }
+    window.print();
+  }
+  printReportBtn.addEventListener('click', printReport);
+  exportManifestBtn.addEventListener('click', downloadManifest);
 
   /* =========================================================
      Ayuda contextual de los controles
      ========================================================= */
   const HELP = {
+    preset: {
+      title: 'Preset de actividad',
+      what: 'Configuraciones listas para usar en clase, basadas en la guía docente.',
+      why: 'Rellenan modelo, prompt, muestreo y tokens para que la actividad sea reproducible sin ajustar controles a mano.',
+      tip: 'Elegí «Manual» para volver a controlar todo. Si cambiás un control después, el preset vuelve a Manual.',
+    },
     model: {
       title: 'Modelo',
       what: 'El modelo de lenguaje que va a escribir el texto y cuyas neuronas —o expertos— vas a observar.',
@@ -4676,12 +5110,297 @@
   });
 
   /* =========================================================
+     Presets de actividad (guía docente)
+     ========================================================= */
+  const PRESETS = {
+    act1: {
+      model: 'qwen2.5-0.5b-instruct',
+      prompt: '¿Cuál es la capital de Francia?',
+      tokens: 40,
+      mode: 'greedy',
+      temperature: 0.8,
+      top_k: 40,
+      top_p: 0.95,
+      repetition_penalty: 1,
+      no_repeat_ngram: 0,
+      capture_all: false,
+    },
+    act2: {
+      model: 'qwen2.5-0.5b-instruct',
+      prompt: '¿Cuál es la capital de Francia?',
+      tokens: 40,
+      mode: 'greedy',
+      temperature: 0.8,
+      top_k: 40,
+      top_p: 0.95,
+      repetition_penalty: 1,
+      no_repeat_ngram: 0,
+      capture_all: false,
+    },
+    act3: {
+      model: 'qwen2.5-0.5b-instruct',
+      prompt: 'El gato se subió al tejado porque tenía miedo del perro.',
+      tokens: 40,
+      mode: 'greedy',
+      temperature: 0.8,
+      top_k: 40,
+      top_p: 0.95,
+      repetition_penalty: 1,
+      no_repeat_ngram: 0,
+      capture_all: false,
+    },
+    act4: {
+      model: 'qwen2.5-0.5b-instruct',
+      prompt: 'El gato se subió al tejado porque tenía miedo del perro.',
+      tokens: 40,
+      mode: 'greedy',
+      temperature: 0.8,
+      top_k: 40,
+      top_p: 0.95,
+      repetition_penalty: 1,
+      no_repeat_ngram: 0,
+      capture_all: false,
+    },
+    act5: {
+      model: 'mixtral-tiny',
+      prompt: 'La capital de Francia es',
+      tokens: 15,
+      mode: 'greedy',
+      temperature: 0.8,
+      top_k: 40,
+      top_p: 0.95,
+      repetition_penalty: 1,
+      no_repeat_ngram: 0,
+      capture_all: false,
+    },
+  };
+  const GUIDES = {
+    act1: {
+      title: 'Actividad 1 · El modelo escribe palabra por palabra',
+      lead: 'Objetivo: ver que el modelo genera un token por vez y que las activaciones cambian en cada paso.',
+      steps: [
+        { title: 'Generá el prompt', text: 'Pulsá <b>Generar</b> con el preset cargado. Pedí al grupo que mire cómo aparece el texto de a poco.', question: '¿Por qué creen que se encienden neuronas distintas con cada palabra?', warning: 'No concluir que cada neurona «sabe» una palabra. La información está repartida entre muchas.' },
+        { title: 'Miralo en el mapa', text: 'Señalá el heatmap: cada celda es una neurona y el color indica cuánto se activa en el token actual.', question: '¿Qué cambia cuando aparece una palabra nueva?', warning: 'Una activación alta no significa que la neurona “entienda” el concepto; solo que respondió fuerte a esa entrada.' },
+        { title: 'Cerrá con una idea', text: 'El modelo no escribe la frase completa de una vez: elige el siguiente token mirando lo anterior.', question: '¿Qué pasaría si cambiamos el prompt?', warning: 'No generalizar desde un solo ejemplo: distintos prompts activan patrones distintos.' },
+      ],
+    },
+    act2: {
+      title: 'Actividad 2 · La señal atraviesa las capas',
+      lead: 'Objetivo: mostrar que la información pasa por capas en orden y que las activaciones cambian a lo largo del recorrido.',
+      steps: [
+        { title: 'Generá y mirá el overview', text: 'Usá el panel izquierdo para recorrer las capas. Cada fila resume las neuronas más activas de esa capa.', question: '¿Las mismas neuronas se mantienen activas en todas las capas?', warning: 'No interpretar una capa como “la capa de la gramática” o “la capa del significado” sin evidencia adicional.' },
+        { title: 'Entrá en una capa', text: 'Hacé clic en una capa para ver todas sus neuronas en el heatmap. Compará una capa temprana con una tardía.', question: '¿Qué les llama la atención del cambio entre capas?', warning: 'El orden visual del mapa no es el orden real dentro del modelo; la forma es solo una disposición.' },
+        { title: 'Seguí una neurona', text: 'Seleccioná una neurona y mirá su sparkline a lo largo de los tokens generados.', question: '¿Se activa igual en todos los tokens?', warning: 'Una neurona activa en varios tokens no prueba que tenga una única función estable.' },
+      ],
+    },
+    act3: {
+      title: 'Actividad 3 · ¿En qué palabras se fija?',
+      lead: 'Objetivo: leer la atención como un mecanismo de peso sobre palabras anteriores, no como explicación completa.',
+      steps: [
+        { title: 'Generá el prompt', text: 'Bajá al panel de atención. Mirá la frase «Lectura» y las etiquetas sin jerga.', question: '¿En qué palabras se fija el modelo para predecir la siguiente?', warning: 'Atención no es explicación causal completa. Una conexión fuerte no prueba por qué se eligió el token final.' },
+        { title: 'Cambiá la cabeza', text: 'Probá otras cabezas y capas. Cada cabeza puede mirar patrones distintos.', question: '¿Todas las cabezas miran lo mismo?', warning: 'No asumir que una cabeza “entiende” una relación humana; solo asigna peso a tokens.' },
+        { title: 'Conectá con el texto', text: 'Relacioná la atención con el token que se estaba generando en ese momento.', question: '¿La atención que ven ayuda a anticipar la salida?', warning: 'El top-8 mostrado es un recorte útil para clase, no la matriz completa.' },
+      ],
+    },
+    act4: {
+      title: 'Actividad 4 · Apagar una neurona',
+      lead: 'Objetivo: hacer una intervención pequeña y observar si cambia la salida.',
+      steps: [
+        { title: 'Generá una base', text: 'Generá el texto normal y elegí una neurona con activación destacada en el heatmap.', question: '¿Qué creen que va a pasar si apagamos esta neurona?', warning: 'Apagar una neurona no equivale a “borrar una idea” del modelo.' },
+        { title: 'Ablá y regenerá', text: 'Pulsá <b>Ablar y regenerar</b>. Compará el texto antes y después con la misma semilla.', question: '¿Cambió el texto o se mantuvo igual?', warning: 'Si no cambia, no significa que la neurona sea irrelevante: el modelo puede ser robusto o compensar.' },
+        { title: 'Interpretá con cuidado', text: 'Usá la comparación para hablar de causalidad limitada: una intervención local, un efecto observado.', question: '¿Qué haría falta para tener más evidencia?', warning: 'Una sola ablación no alcanza para explicar el comportamiento general del modelo.' },
+      ],
+    },
+    act5: {
+      title: 'Actividad 5 · ¿Quién trabaja en cada palabra? (MoE)',
+      lead: 'Objetivo: ver que en un MoE solo se activan algunos expertos por token. Este modelo es pequeño y aleatorio: sirve para el mecanismo.',
+      steps: [
+        { title: 'Generá con mixtral-tiny', text: 'Mirá el panel <b>Ruteo MoE</b>. Cada celda encendida es un experto elegido por el router en esa capa.', question: '¿Qué pasa con los expertos que no se encienden?', warning: 'No concluir que un experto “sea” un tema. Este modelo tiene pesos aleatorios, sin especialización aprendida.' },
+        { title: 'Mirar la carga', text: 'Observá “¿Siempre elige los mismos?” y el balance de carga acumulada.', question: '¿Se reparten los tokens o se concentran en pocos expertos?', warning: 'MoE ahorra cómputo por token, pero no ahorra memoria: los expertos siguen cargados.' },
+        { title: 'Probar una ablación de experto', text: 'Seleccioná un experto y apágalo. Compará el ruteo y el texto.', question: 'Si un experto no se usa nunca, ¿el modelo lo desperdicia?', warning: 'El porcentaje de parámetros activos es una estimación de cómputo por ruteo, no tiempo real medido.' },
+      ],
+    },
+  };
+  let applyingPreset = false;
+  let guideKey = '';
+  let guideStepIndex = 0;
+  const GUIDE_STORE = 'vn-guide-v1';
+
+  function saveGuideState() {
+    try {
+      localStorage.setItem(GUIDE_STORE, JSON.stringify({
+        key: guideKey,
+        step: guideStepIndex,
+        presentation: document.body.classList.contains('presentation'),
+      }));
+    } catch {}
+  }
+
+  function loadGuideState() {
+    try {
+      const raw = localStorage.getItem(GUIDE_STORE);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function setPresentationMode(on, persist = true) {
+    document.body.classList.toggle('presentation', Boolean(on));
+    guidePresentBtn.setAttribute('aria-pressed', String(Boolean(on)));
+    guidePresentBtn.textContent = on ? 'Salir presentación' : 'Presentación';
+    if (persist) saveGuideState();
+  }
+
+  function renderGuide() {
+    const guide = GUIDES[guideKey];
+    if (!guide) {
+      guidePanel.hidden = true;
+      return;
+    }
+    const total = guide.steps.length;
+    guideStepIndex = Math.max(0, Math.min(guideStepIndex, total - 1));
+    const step = guide.steps[guideStepIndex];
+    guidePanel.hidden = false;
+    guideTitle.textContent = guide.title;
+    guideLead.textContent = guide.lead;
+    guideStepKicker.textContent = `Paso ${guideStepIndex + 1} de ${total}`;
+    guideStepTitle.textContent = step.title;
+    guideStepText.innerHTML = step.text;
+    guideQuestion.textContent = step.question;
+    guideWarning.textContent = step.warning;
+    guideProgress.textContent = `${guideStepIndex + 1}/${total}`;
+    guidePrev.disabled = guideStepIndex === 0;
+    guideNext.disabled = guideStepIndex === total - 1;
+    saveGuideState();
+  }
+
+  function openGuide(key, step = 0) {
+    if (!GUIDES[key]) return;
+    guideKey = key;
+    guideStepIndex = Math.max(0, step | 0);
+    renderGuide();
+  }
+
+  function closeGuide() {
+    guideKey = '';
+    guideStepIndex = 0;
+    guidePanel.hidden = true;
+    saveGuideState();
+  }
+
+  function resetStudent() {
+    if (running) return;
+    clearComparison();
+    snapshotA = null;
+    ablationView = null;
+    lastNormalRun = null;
+    pendingAblation = null;
+    report = emptyReport();
+    capturedSteps = [];
+    curr = {};
+    prev = {};
+    topkData = {};
+    attnData = { tokens: [], layers: {} };
+    routingLoad = {};
+    routingLoadSteps = 0;
+    selectedNeuron = null;
+    ablationSelection = [];
+    spark = [];
+    tokenCount = 0;
+    promptEcho.textContent = '';
+    streamEl.textContent = '';
+    chipToken.textContent = 'token 0';
+    setBadge('idle', 'sin cargar');
+    statusEl.textContent = 'Estado reiniciado para un nuevo alumno. El preset y la guía se conservan.';
+    META.manifest = null;
+    renderAblation();
+    renderReport();
+    renderRouting();
+    renderAttnHeads();
+    renderTopk();
+    updateDetail();
+    updateExportButtons();
+    updateCompareControls();
+    needsDraw = true;
+    needsAttnDraw = true;
+    if (guideKey) {
+      guideStepIndex = 0;
+      renderGuide();
+    }
+  }
+
+  guidePrev.addEventListener('click', () => { guideStepIndex -= 1; renderGuide(); });
+  guideNext.addEventListener('click', () => { guideStepIndex += 1; renderGuide(); });
+  guidePresentBtn.addEventListener('click', () => {
+    setPresentationMode(!document.body.classList.contains('presentation'));
+  });
+  guideResetStudentBtn.addEventListener('click', resetStudent);
+  guideClose.addEventListener('click', closeGuide);
+
+  function applyPreset(key) {
+    const preset = PRESETS[key];
+    if (!preset) return;
+    applyingPreset = true;
+    modelSelect.value = preset.model;
+    promptInput.value = preset.prompt;
+    tokensInput.value = String(preset.tokens);
+    modeSelect.value = preset.mode;
+    temperatureInput.value = String(preset.temperature);
+    topKInput.value = String(preset.top_k);
+    topPInput.value = String(preset.top_p);
+    repPenaltyInput.value = String(preset.repetition_penalty);
+    noRepeatNgramInput.value = String(preset.no_repeat_ngram);
+    captureAllInput.checked = Boolean(preset.capture_all);
+    applyingPreset = false;
+    updateExportButtons();
+    updateCompareControls();
+  }
+
+  presetSelect.addEventListener('change', () => {
+    const key = presetSelect.value;
+    if (key) {
+      applyPreset(key);
+      openGuide(key);
+    } else {
+      closeGuide();
+    }
+  });
+
+  for (const el of [
+    modelSelect, promptInput, tokensInput, modeSelect, temperatureInput,
+    topKInput, topPInput, repPenaltyInput, noRepeatNgramInput, captureAllInput,
+  ]) {
+    const event = el === captureAllInput ? 'change' : 'input';
+    el.addEventListener(event, () => {
+      if (!applyingPreset) presetSelect.value = '';
+    });
+    if (event !== 'change') {
+      el.addEventListener('change', () => {
+        if (!applyingPreset) presetSelect.value = '';
+      });
+    }
+  }
+
+  /* =========================================================
      Catálogo de modelos
      ========================================================= */
+  const storedGuide = loadGuideState();
+  if (storedGuide && storedGuide.presentation) setPresentationMode(true, false);
+
   fetch('/models').then((r) => r.json()).then((data) => {
     modelSelect.innerHTML = data.models
       .map((m) => `<option value="${m.key}"${m.key === data.default ? ' selected' : ''}>${m.label}</option>`)
       .join('');
+    const restoreKey = (!presetSelect.value && storedGuide && GUIDES[storedGuide.key])
+      ? storedGuide.key
+      : presetSelect.value;
+    if (restoreKey) {
+      presetSelect.value = restoreKey;
+      applyPreset(restoreKey);
+      if (storedGuide && storedGuide.key === restoreKey) openGuide(restoreKey, storedGuide.step || 0);
+      else openGuide(restoreKey);
+    }
   }).catch(() => {
     modelSelect.innerHTML = '<option value="qwen2.5-0.5b-instruct">Qwen2.5-0.5B-Instruct</option>';
   });

@@ -29,6 +29,9 @@ models/
 # Plan de investigación interno (no forma parte de la publicación)
 RESEARCH_PLAN.md
 
+# uv
+uv.lock
+
 # Logs
 *.log
 

@@ -6,6 +6,12 @@ de la MLP de cada capa con el hook estándar `blocks.{i}.mlp.hook_post` y enviá
 También soportan **MoE**: `mixtral-tiny` captura el peso del router por experto
 (`hook_expert_weights`/`hook_expert_indices`), muestra el ruteo y permite quitar un experto del top-k.
 
+Además incluye presets de actividades docentes, guía de clase guiada, manifiesto JSON de corrida
+(versiones, device/dtype, semilla y parámetros), exportación con metadatos y CLI
+(`scripts/run_capture.py`) para ejecutar capturas sin la interfaz. La ablación admite grupos en la misma
+capa y muestra resumen de cambios; hay paquete offline Docker con Qwen y `mixtral-tiny` precargados y un
+panel de logit lens por capa.
+
 Este documento resume dos cambios principales, ambos implementados:
 
 1. [Dockerizar](#1-dockerizar) — **implementado**
@@ -209,6 +215,22 @@ Hugging Face); `TransformerBridge.check_model_support(hf_id)` lo consulta sin ca
   signo), etiqueta la media como `|activación|`, aclara que el récord de atención sale del top-8
   enviado y ya no describe cada token como una “pasada completa” (el prompt se procesa una vez y los
   tokens siguientes reutilizan el KV cache cuando está disponible).
+- **Presets, guía de clase, manifiesto y CLI:** **implementado** — presets de actividades 1–5 con
+  guía guiada (pasos, pregunta y «no concluir»), progreso guardado, modo presentación y reinicio por
+  alumno; preguntas/advertencias en contexto en paneles clave; manifiesto JSON por corrida en `meta`,
+  botón de descarga y metadatos en Parquet; informe imprimible/PDF; `scripts/run_capture.py` ejecuta
+  capturas sin UI. La ablación con «todas las capas» permite abrir el diff de activaciones baseline vs
+  ablación.
+- **Ablación #7/#8:** **implementado** — el panel de ablación muestra resumen dedicado de cambios
+  (mayores `|Δ|` por unidad y conteo sobre umbral) cuando hay baseline y corrida ablacionada con captura
+  completa. La ablación acepta grupo en la misma capa (`neurons`), con compatibilidad hacia atrás con
+  `neuron`; la UI permite seleccionar varias unidades con Cmd/Ctrl+clic.
+- **Paquete offline #9:** **implementado** — `Dockerfile` target `offline`, `scripts/preload_models.py`
+  y `docker-compose.offline.yml` precargan `qwen2.5-0.5b-instruct` y `mixtral-tiny` para uso sin
+  descargas en vivo (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`).
+- **Logit lens #10:** **implementado** — `forward_once` calcula top-k predicciones por capa con
+  `ln_final + unembed` sobre el residuo post-bloque del último token; el WS incluye `logit_lens` por
+  paso y la UI lo muestra en un panel dedicado con payload acotado.
 - **Concurrencia y locks:** **implementado** — `load_lock` evita cargas duplicadas del mismo modelo y
   `generation_lock` serializa las generaciones. El segundo cliente recibe `queued` y espera; las
   activaciones, la atención y la decodificación son locales a cada generación, así que no se mezclan.
@@ -256,7 +278,9 @@ Hugging Face); `TransformerBridge.check_model_support(hf_id)` lo consulta sin ca
   (`yujiepan/mixtral-8xtiny-random`, pesos aleatorios). El **comparador cross-model** está implementado
   en el cliente con pestañas `A / B / Comparar`: mismo modelo → diff por neurona/experto; modelo o
   arquitectura distintos → métricas normalizadas (parámetros activos, cobertura y entropía del ruteo).
-  Pendiente para la fase GPU: OLMoE/Mixtral reales y un denso de 8B.
+  **Fase GPU (base implementada):** `VISUALIZER_DEVICE`/`VISUALIZER_DTYPE`/`VISUALIZER_MIN_VRAM_GB`,
+  guardia de VRAM y presets de registro para OLMoE-1B-7B, Mixtral-8x7B y Llama-3.1-8B. La prueba real
+  con esos modelos requiere hardware/GPU y acceso a los pesos.
 - **Tests, lint y CI:** **implementado** — `pyproject.toml` concentra la configuración de Ruff y pytest;
   `ruff check`/`ruff format --check` pasan, la suite unitaria excluye los tests `slow` y `ui`, y
   `tests/test_integration_slow.py` valida un forward real de GPT-2 con KV cache. El workflow de GitHub

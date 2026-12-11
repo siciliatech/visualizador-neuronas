@@ -19,12 +19,17 @@ despliega sus pasos con **Ver más**:
 La elección solo prepara la interfaz: no genera nada por sí sola. Para volver a la exploración simple,
 pulsá **Empezar a explorar** (con una A guardada, la conserva).
 
+Además, el control **Preset** carga la configuración de cada actividad y abre una **Guía de clase**
+con pasos, pregunta para el grupo y advertencia «no concluir». La guía guarda el progreso, tiene modo
+**Presentación** y **Reiniciar alumno** para pasar de un estudiante a otro. Los paneles principales
+también muestran preguntas y advertencias en contexto.
+
 ## Antes de la clase
 
 1. Instalá y arrancá la app ([README](../README.md#instalación)).
 2. Generá una vez con **Qwen2.5-0.5B-Instruct** para que descargue el modelo (~1 GB). Sin conexión en el
    aula, esto tiene que estar hecho de antemano.
-3. Dejá estos controles fijos:
+3. Elegí el **Preset** de la actividad o dejá estos controles fijos:
 
 | Control | Valor | Por qué |
 |---|---|---|

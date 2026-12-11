@@ -106,9 +106,9 @@ def _meta(ablation=None) -> dict:
     }
 
 
-def _step(activation: float, delta: str, neuron: int = 1) -> dict:
+def _step(activation: float, delta: str, neuron: int = 1, logit_lens=None) -> dict:
     values = [0.1, activation, 0.2]
-    return {
+    payload = {
         "type": "step",
         "layer": 0,
         "delta": delta,
@@ -122,6 +122,9 @@ def _step(activation: float, delta: str, neuron: int = 1) -> dict:
         "top": {"layer_0": [[neuron, activation], [0, 0.1]]},
         "attention": {"tokens": [delta], "layers": {"layer_0": [[[0, 1.0]]]}},
     }
+    if logit_lens is not None:
+        payload["logit_lens"] = logit_lens
+    return payload
 
 
 def _done(text: str) -> dict:
@@ -169,7 +172,9 @@ def test_ablation_reutiliza_la_semilla_y_actualiza_el_detalle(page):
 
     second = page.evaluate("window.__sent[1]")
     assert second["seed"] == 123
-    assert second["ablation"] == {"layer": 0, "neuron": 1}
+    assert second["ablation"]["layer"] == 0
+    assert second["ablation"]["neuron"] == 1
+    assert second["ablation"]["neurons"] == [1]
     assert second["prompt"] == "hola"
 
     _emit(page, _meta(ablation={"layer": 0, "neuron": 1}))
@@ -607,3 +612,85 @@ def test_atencion_incluye_lectura_en_lenguaje_llano(page):
     reading = page.locator("#attn-reading").inner_text()
     assert "«hola» (70 %)" in reading
     assert "«mundo»" in reading
+
+
+@pytest.mark.ui
+def test_logit_lens_muestra_predicciones_por_capa(page):
+    page.evaluate(
+        """
+        const select = document.querySelector('#model');
+        const option = document.createElement('option');
+        option.value = 'gpt2';
+        option.textContent = 'GPT-2 de prueba';
+        select.appendChild(option);
+        select.value = 'gpt2';
+        document.querySelector('#prompt').value = 'hola';
+        document.querySelector('#tokens').value = '1';
+        document.querySelector('#send').click();
+        """
+    )
+    page.wait_for_function("window.__sent.length === 1")
+    _emit(page, _meta())
+    _emit(
+        page,
+        _step(
+            0.5,
+            " mundo",
+            logit_lens={
+                "top_k": 2,
+                "layers": {
+                    "layer_0": [
+                        {"token": " mundo", "prob": 0.42, "token_id": 1},
+                        {"token": " hola", "prob": 0.2, "token_id": 2},
+                    ]
+                },
+            },
+        ),
+    )
+    _emit(page, _done(" mundo"))
+
+    page.wait_for_function("document.querySelector('#logit-lens').textContent.includes('Capa 0')")
+    text = page.locator("#logit-lens").inner_text()
+    assert "mundo" in text
+    assert "42.0%" in text
+
+
+@pytest.mark.ui
+def test_ablation_grupal_envia_neurons(page):
+    page.evaluate(
+        """
+        const select = document.querySelector('#model');
+        const option = document.createElement('option');
+        option.value = 'gpt2';
+        option.textContent = 'GPT-2 de prueba';
+        select.appendChild(option);
+        select.value = 'gpt2';
+        document.querySelector('#prompt').value = 'hola';
+        document.querySelector('#tokens').value = '1';
+        document.querySelector('#mode').value = 'sample';
+        document.querySelector('#send').click();
+        """
+    )
+    page.wait_for_function("window.__sent.length === 1")
+    _emit(page, _meta())
+    _emit(page, _step(2.0, "a", neuron=1))
+    _emit(page, _done("a"))
+    page.wait_for_function("document.querySelector('#stream').textContent === 'a'")
+
+    rows = page.locator("#topk .topk-row")
+    rows.nth(0).click()
+    rows.nth(1).click(modifiers=["ControlOrMeta"])
+    page.wait_for_function("!document.querySelector('#ablate').disabled")
+    btn_text = page.locator("#ablate").inner_text()
+    assert (
+        "grupo" in btn_text.lower()
+        or "neuronas" in btn_text.lower()
+        or "expertos" in btn_text.lower()
+    )
+
+    page.click("#ablate")
+    page.wait_for_function("window.__sent.length === 2")
+    second = page.evaluate("window.__sent[1]")
+    assert second["ablation"]["layer"] == 0
+    assert set(second["ablation"]["neurons"]) == {0, 1}
+    assert second["ablation"]["neuron"] in {0, 1}

@@ -1,0 +1,17 @@
+services:
+  visualizador:
+    build:
+      context: .
+      target: offline
+      args:
+        PRELOAD_MODELS: "qwen2.5-0.5b-instruct mixtral-tiny"
+    ports:
+      - "8000:8000"
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    deploy:
+      resources:
+        limits:
+          memory: 6g
+    restart: unless-stopped

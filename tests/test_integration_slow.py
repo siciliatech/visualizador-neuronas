@@ -13,7 +13,7 @@ def test_gpt2_forward_con_kv_cache_real():
     state = server.load_model("gpt2")
     ids = server.build_input_ids(state["tokenizer"], "La capital de Francia es", chat=False)
 
-    logits, activations, attention, decode_state, past = server.forward_once(
+    logits, activations, attention, decode_state, past, _ = server.forward_once(
         ids,
         state,
         None,
@@ -31,7 +31,7 @@ def test_gpt2_forward_con_kv_cache_real():
 
     next_token = int(torch.argmax(logits[0, -1]).item())
     context = [*ids[0].tolist(), next_token]
-    logits2, activations2, attention2, _, past2 = server.forward_once(
+    logits2, activations2, attention2, _, past2, _ = server.forward_once(
         torch.tensor([[next_token]]),
         state,
         decode_state,
