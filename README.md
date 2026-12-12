@@ -705,9 +705,8 @@ el modelo cargado (`bridge`/`tokenizer`) es compartido.
 | `.github/workflows/ci.yml` | CI con Python 3.12, caché de Hugging Face, Ruff, tests unitarios y prueba de frontend con Chromium |
 | `LICENSE` | Licencia CC BY-NC 4.0 (uso educativo y no comercial) |
 | `docs/` | [Guía para docentes](docs/guia-docente.md) (5 actividades, incluida una de ruteo MoE) y [guion de video](docs/guion-video.md) (3 min), con prompts y neuronas verificados con Qwen2.5-0.5B |
-| `plan-mejoras.md` | Plan incremental de mejoras y prioridades |
 | `Dockerfile` / `docker-compose.yml` | Empaquetado con volumen para la caché de modelos |
-| `NEXT_STEPS.md` | Estado de Docker, TransformerLens y mejoras pendientes |
+| `NEXT_STEPS.md` | Plan consolidado: estado de mejoras, detalle de implementación y plan de investigación |
 
 ## Limitaciones conocidas
 
@@ -748,8 +747,7 @@ el modelo cargado (`bridge`/`tokenizer`) es compartido.
 |---|---|
 | [docs/guia-docente.md](docs/guia-docente.md) | Cinco actividades de aula: cuatro con neuronas verificadas y una de ruteo MoE |
 | [docs/guion-video.md](docs/guion-video.md) | Guion de un video de 3 minutos para mostrar la herramienta |
-| [NEXT_STEPS.md](NEXT_STEPS.md) | Estado de Docker, TransformerLens y mejoras implementadas |
-| [plan-mejoras.md](plan-mejoras.md) | Estado del plan de mejoras y alcance deliberado |
+| [NEXT_STEPS.md](NEXT_STEPS.md) | Plan consolidado: estado de mejoras, detalle de implementación y plan de investigación |
 
 ## Licencia
 
