@@ -137,7 +137,7 @@ def test_forward_once_moe_usa_pesos_del_router_y_captura_ruteo():
     bridge = FakeMoEBridge()
     model = make_moe_model(bridge)
 
-    _, activations, attention, _, _ = server.forward_once(torch.tensor([[1, 2]]), model, None)
+    _, activations, attention, _, _, _ = server.forward_once(torch.tensor([[1, 2]]), model, None)
 
     # El heatmap tiene una celda por experto, no d_model ni d_mlp.
     assert len(activations["layer_0"]) == 8

@@ -98,8 +98,10 @@ def test_forward_once_aplica_y_retira_el_hook_de_ablacion():
         "key": "fake",
     }
 
-    _, normal, _, _, _ = server.forward_once(torch.tensor([[1, 2]]), model, None)
-    _, ablated, _, _, _ = server.forward_once(torch.tensor([[1, 2]]), model, None, ablation=(0, 1))
+    _, normal, _, _, _, _ = server.forward_once(torch.tensor([[1, 2]]), model, None)
+    _, ablated, _, _, _, _ = server.forward_once(
+        torch.tensor([[1, 2]]), model, None, ablation=(0, 1)
+    )
 
     assert normal["layer_0"] == [1.0, 1.0, 1.0]
     assert ablated["layer_0"] == [1.0, 0.0, 1.0]

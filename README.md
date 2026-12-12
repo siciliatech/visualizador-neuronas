@@ -27,15 +27,20 @@ modifica el modelo; la ablación es una intervención temporal en memoria que se
 | Función | Para qué sirve |
 |---|---|
 | **Punto de partida** | «¿Qué querés hacer?» propone dos recorridos: explorar un modelo o preparar una comparación A/B. Cada tarjeta muestra un resumen y despliega los pasos con **Ver más**; el recorrido de comparación activa la captura necesaria |
+| **Presets de actividad** | Configuraciones listas para clase (modelo, prompt, muestreo y tokens) basadas en la guía docente |
+| **Guía de clase** | Al elegir un preset, muestra pasos, pregunta para el grupo y advertencia «no concluir»; guarda progreso, tiene modo presentación y reinicio por alumno |
+| **Preguntas en contexto** | Cada panel clave incluye una pregunta y una advertencia «no concluir» para guiar la lectura |
 | **Mapa de neuronas** | Cada celda es una neurona de la capa elegida; el color indica cuánto se enciende. Forma a elección: cuadrícula, cerebro o chip (decorativa) |
 | **Ruteo MoE** | En modelos Mixture of Experts, cada celda es un experto y el brillo es el peso que le dio el router; incluye carga acumulada y parámetros activos |
 | **Recorrido por capas** | Ranking de las neuronas —o expertos— más activos de cada capa; un clic cambia la capa visible |
 | **Atención explicada** | En qué palabras anteriores se fija cada «cabeza», con una frase de lectura en lenguaje llano |
 | **Ayudas contextuales** | Icono **?** en cada control y gráfico, con qué es y para qué sirve |
-| **Ablación** | Apaga una neurona —o quita un experto del ruteo— y compara el texto generado con y sin la intervención (con semilla reproducible) |
+| **Ablación** | Apaga una neurona/experto o un grupo en la misma capa y compara el texto generado con y sin la intervención (con semilla reproducible); con captura completa puede abrir el diff de activaciones y un resumen de cambios |
+| **Logit lens** | Muestra, por capa, las predicciones top-k del último token aplicando `ln_final + unembed` al residuo post-bloque |
 | **Comparación A/B** | Compara dos generaciones: diff por neurona/experto si es el mismo modelo, o métricas normalizadas (cómputo y ruteo) si son modelos o arquitecturas distintas |
-| **Informe** | Resumen en lenguaje claro de lo ocurrido en cada generación |
-| **Exportación** | Descarga las activaciones en CSV o Parquet |
+| **Informe** | Resumen en lenguaje claro de lo ocurrido en cada generación, imprimible/guardable como PDF |
+| **Exportación** | Descarga activaciones en CSV o Parquet y el manifiesto JSON de la corrida (modelo, versiones, semilla y parámetros) |
+| **CLI** | `scripts/run_capture.py` ejecuta una corrida sin interfaz y escribe un JSON con manifiesto, resumen y pasos |
 
 ## Contenido
 
@@ -198,6 +203,22 @@ docker compose down            # los modelos quedan en el volumen hf-models
 docker compose down -v         # borra también los modelos
 ```
 
+#### Paquete offline (Qwen + Mixtral Tiny precargados)
+
+Para llevar la demo a un aula sin depender de descargas en vivo, construye la imagen `offline`, que precarga `qwen2.5-0.5b-instruct` y `mixtral-tiny` en `HF_HOME=/models`:
+
+```bash
+docker compose -f docker-compose.offline.yml up --build
+# abrir http://localhost:8000
+```
+
+Notas:
+
+- La primera construcción descarga los pesos; las siguientes reutilizan capas Docker.
+- `docker-compose.offline.yml` activa `HF_HUB_OFFLINE=1` y `TRANSFORMERS_OFFLINE=1`, así que la imagen no intentará salir a internet por modelos.
+- No montes un volumen vacío sobre `/models` con la imagen offline: ocultaría los pesos precargados. Si quieres persistencia externa, precarga ese volumen antes.
+- Si quieres precargar otros modelos, cambia `PRELOAD_MODELS` en el compose o ejecuta `python scripts/preload_models.py <claves-o-repos-hf>`.
+
 ## Desarrollo
 
 Instala las dependencias de desarrollo (incluye `pytest`, `ruff` y Playwright) después de torch CPU:
@@ -260,6 +281,10 @@ resumen y un botón **Ver más** que despliega los pasos. El recorrido de compar
 capas» por vos y recuerda los pasos: generar A, pulsar **Guardar A**, generar B y pulsar **Comparar**.
 La elección solo prepara la interfaz; no genera nada por sí sola.
 
+Para clase, podés elegir un **Preset** (Actividades 1–5 de la guía docente). El preset rellena los
+controles y abre una **Guía de clase** con pasos, una pregunta para el grupo y una advertencia «no
+concluir». Si cambiás un control, el preset vuelve a Manual.
+
 1. Elige el **modelo** en el desplegable.
 2. Escribe un **prompt** y el número de **tokens** a generar (1–100).
 3. Ajusta el muestreo: `mode` (muestreo/greedy), `temperature`, `top_k`, `top_p`,
@@ -284,16 +309,16 @@ La elección solo prepara la interfaz; no genera nada por sí sola.
    el reparto de cómputo activo y una lectura del ruteo.
 9. Si activaste **todas las capas**, pulsa **CSV capa** para descargar la capa visible, **CSV todas**
    para descargar todas las capas en un único CSV o **Parquet** para descargar todas las capas en formato
-   columnar.
+   columnar. **Manifiesto** descarga un JSON con modelo, versiones, semilla y parámetros de la corrida.
+   **Imprimir** genera una vista imprimible/guardable como PDF del informe.
 10. Para **comparar dos pasadas**, activa **todas las capas** en ambas, genera la primera y pulsa
-    **Guardar A**; después cambia el prompt o los parámetros, vuelve a generar y pulsa **Comparar**.
-    El panel muestra las 12 neuronas con mayor cambio y permite elegir entre la **media de la
-    generación**, un **paso concreto por posición** o un **token coincidente por contenido**;
-    **Ver diff en heatmap** lleva el diferencial al mapa principal. Ambas pasadas deben usar el mismo
-    modelo y la misma arquitectura; comparar un denso contra un MoE todavía no está disponible.
-11. Para probar una neurona, selecciónala y pulsa **Ablar y regenerar**: se repite la pasada normal con
+    **Guardar A**; después cambia el prompt, el muestreo o el modelo, vuelve a generar y pulsa **Comparar**.
+    Si es el mismo modelo, verás el diff por neurona/experto; si cambia el modelo o la arquitectura,
+    verás métricas normalizadas de cómputo y ruteo.
+11. Para probar una neurona o un grupo, selecciónala (Cmd/Ctrl+clic para agregar/quitar) y pulsa **Ablar y regenerar**: se repite la pasada normal con
     esa neurona MLP forzada a cero y el panel compara el texto base con el ablacionado. En MoE el botón
-    es **Apagar experto y regenerar** y el experto se quita del ruteo.
+    es **Apagar experto y regenerar** y el experto se quita del ruteo. Si ambas pasadas se generaron con
+    **todas las capas**, el panel ofrece **Comparar activaciones** para abrir el diff A/B.
 
 Los valores iniciales del muestreo son `temperature=0.8`, `top_k=40`, `top_p=0.95`,
 `repetition_penalty=1.15` y `no_repeat_ngram=0`. `top_p=1` desactiva el filtro nucleus;
@@ -333,7 +358,7 @@ la vista se mantiene nítida en pantallas retina sin subir el uso de CPU.
 ### Ablar una neurona (o un experto)
 
 La ablación permite pasar de *ver* una neurona a *intervenirla*. Después de una generación normal,
-selecciona una neurona en el heatmap o en el ranking y pulsa **Ablar y regenerar** en el panel
+selecciona una neurona o grupo en el heatmap o en el ranking (Cmd/Ctrl+clic para varios) y pulsa **Ablar y regenerar** en el panel
 «Neurona seleccionada». La aplicación vuelve a generar **con el mismo modelo, prompt y parámetros de la
 última pasada normal**, pero fuerza a `0` esa neurona MLP en **todas las posiciones** de la generación.
 El panel de ablación muestra el texto base y el texto nuevo lado a lado, con un aviso si son idénticos
@@ -396,17 +421,16 @@ los expertos son una fracción mínima del total: el dato es correcto, pero poco
 grande la fracción baja y el ahorro de cómputo se vuelve visible. **La memoria no baja**: todos los
 expertos siguen cargados aunque no se usen; lo que se ahorra es cómputo, no RAM/VRAM.
 
-**Ablación de experto.** El botón **Apagar experto y regenerar** pone a cero el peso de ese experto en
+**Ablación de experto/grupo.** El botón **Apagar experto(s) y regenerar** pone a cero el peso de los expertos seleccionados en
 `hook_expert_weights`. TransformerLens vuelve a derivar el top-k desde el tensor editado, así que el
 router elige al siguiente mejor experto y la intervención quita al experto de la decisión (no solo
 escala su salida). Consecuencia esperada: si el experto alternativo no estaba en el top-k original, el
 segundo slot puede quedar con peso `0`. La semilla, el prompt y el muestreo se reutilizan igual que en
 la ablación densa.
 
-**Qué NO hace todavía.** La comparación A/B exige el mismo modelo, capas y unidades; **no** compara un
-denso contra un MoE. Esa comparación cross-model necesita métricas normalizadas (ruteo, cómputo activo,
-entropía) y quedó para la fase 2. Tampoco hay soporte GPU en esta versión: OLMoE, Mixtral real o un
-denso de 8B no entran en el objetivo de 16 GB de RAM/CPU.
+**Qué NO hace todavía.** No hay soporte GPU en esta versión: OLMoE, Mixtral real o un denso de 8B no
+entran en el objetivo de 16 GB de RAM/CPU. La comparación cross-model ya compara métricas normalizadas,
+pero no alinea índices de neurona con índices de experto porque son unidades distintas.
 
 ### Exportar activaciones
 
@@ -417,6 +441,8 @@ capa, marca **todas las capas** antes de generar: el servidor incluirá todas la
 - **CSV capa** descarga la capa que estés viendo;
 - **CSV todas** descarga todas las capas en un único CSV, ordenado por capa, paso y neurona;
 - **Parquet** descarga todas las capas en un único archivo columnar, con el mismo orden.
+- **Manifiesto** descarga un JSON con el contexto reproducible de la corrida: modelo, versiones,
+  dispositivo/dtype, semilla, parámetros y resumen de cómputo activo.
 
 El CSV tiene una fila por neurona —o experto, en MoE—, capa y token generado:
 
@@ -501,6 +527,20 @@ La **cobertura** es la fracción de expertos que se usó al menos una vez; la **
 controles de **Vista** no aplican. Guardar A y B mantiene ambas capturas en memoria, por lo que el uso
 de RAM es aproximadamente el doble que una sola generación con todas las capas.
 
+### CLI y manifiesto de corrida
+
+Para reproducibilidad o investigación, `scripts/run_capture.py` ejecuta una captura sin abrir el
+navegador y escribe un JSON con manifiesto, resumen y pasos:
+
+```bash
+python scripts/run_capture.py --model gpt2 --prompt "La capital de Francia es" \
+  --tokens 5 --seed 42 --capture-all --output corrida.json
+```
+
+El manifiesto incluye versión de Python, PyTorch, Transformers y TransformerLens, dispositivo/dtype,
+modelo HF, semilla, parámetros de muestreo, arquitectura y cómputo activo estimado. La UI descarga el
+mismo manifiesto con el botón **Manifiesto** y lo embebe en los metadatos del Parquet.
+
 ## Endpoints
 
 | Método | Ruta | Descripción |
@@ -508,7 +548,7 @@ de RAM es aproximadamente el doble que una sola generación con todas las capas.
 | `GET` | `/` | sirve `index.html` |
 | `GET` | `/models` | catálogo de modelos disponibles (JSON) |
 | `GET` | `/health` | estado del proceso sin cargar ni descargar modelos: `{"status": "ok", "model_key": "gpt2", "ready": true}`; si no hay modelo, `model_key` es `null` y `ready` es `false` |
-| `WS` | `/ws` | canal de generación: recibe `{prompt, tokens, model, params, seed, capture_all, ablation}` y `{type: "select_layer", layer: N}`; emite `meta` (protocolo 2, arquitectura, unidad, `n_experts`, `router_top_k`, `layers_meta`, `routing_available`, `active_params`, capa seleccionada, `capture_all`, `seed` y `ablation`), `step` (delta, capa visible o todas las capas si se pidió captura, `stats` globales, `top`, atención y `routing`), `layer` (respuesta al cambio de capa), `done` (texto completo, texto generado y motivo de parada), `queued` y `error` |
+| `WS` | `/ws` | canal de generación: recibe `{prompt, tokens, model, params, seed, capture_all, ablation}` y `{type: "select_layer", layer: N}`; emite `meta` (protocolo 2, arquitectura, unidad, `n_experts`, `router_top_k`, `layers_meta`, `routing_available`, `active_params`, capa seleccionada, `capture_all`, `seed`, `ablation` y `manifest`), `step` (delta, capa visible o todas las capas si se pidió captura, `stats` globales, `top`, atención y `routing`), `layer` (respuesta al cambio de capa), `done` (texto completo, texto generado y motivo de parada), `queued` y `error` |
 
 ### Logs
 
@@ -634,6 +674,11 @@ el modelo cargado (`bridge`/`tokenizer`) es compartido.
   contexto medimos ~0,158 s por token con forward completo y ~0,012 s con KV cache (~13×). El flag
   `VISUALIZER_KV_CACHE=0` desactiva la ruta incremental; si un modelo no devuelve caché, el servidor
   vuelve automáticamente al forward completo.
+- **GPU (fase 3):** `VISUALIZER_DEVICE` (`cpu`/`auto`/`cuda`/`mps`), `VISUALIZER_DTYPE`
+  (`auto`/`float32`/`float16`/`bfloat16`) y `VISUALIZER_MIN_VRAM_GB` controlan dispositivo, tipo y guardia
+  de VRAM. Hay presets de modelos grandes (OLMoE-1B-7B, Mixtral-8x7B, Llama-3.1-8B); su uso real depende
+  del hardware/GPU y acceso al modelo.
+- **Logit lens:** se calcula por defecto en cada paso; `VISUALIZER_LOGIT_LENS=0` lo desactiva para reducir costo de forward/cache cuando no se necesita.
 - **Payload por capa:** cada `step` bajó de tamaño al enviar solo la capa visible. Medido con el smoke
   test (incluyendo `top` y `attention` completos): GPT-2 ~32–36 KiB por token (antes ~258 KiB, ~8× menos)
   y Qwen2.5-0.5B ~67 KiB (antes ~0,8 MB, ~12× menos). El cambio de capa no reenvía activaciones: usa el
@@ -660,9 +705,8 @@ el modelo cargado (`bridge`/`tokenizer`) es compartido.
 | `.github/workflows/ci.yml` | CI con Python 3.12, caché de Hugging Face, Ruff, tests unitarios y prueba de frontend con Chromium |
 | `LICENSE` | Licencia CC BY-NC 4.0 (uso educativo y no comercial) |
 | `docs/` | [Guía para docentes](docs/guia-docente.md) (5 actividades, incluida una de ruteo MoE) y [guion de video](docs/guion-video.md) (3 min), con prompts y neuronas verificados con Qwen2.5-0.5B |
-| `plan-mejoras.md` | Plan incremental de mejoras y prioridades |
 | `Dockerfile` / `docker-compose.yml` | Empaquetado con volumen para la caché de modelos |
-| `NEXT_STEPS.md` | Estado de Docker, TransformerLens y mejoras pendientes |
+| `NEXT_STEPS.md` | Plan consolidado: estado de mejoras, detalle de implementación y plan de investigación |
 
 ## Limitaciones conocidas
 
@@ -680,7 +724,7 @@ el modelo cargado (`bridge`/`tokenizer`) es compartido.
   del navegador. **CSV todas** y **Parquet** se preparan en memoria antes de descargarlos, así que una
   generación larga con muchas capas puede consumir cientos de MB. En modo normal no se paga ese coste.
   El Parquet se escribe sin compresión para no añadir dependencias al navegador.
-- **Ablación:** apaga **una** neurona MLP —o quita **un** experto del ruteo— por generación; no hace
+- **Ablación:** apaga una neurona/experto o un grupo en la misma capa por generación; no hace
   *activation patching* ni permite apagar un grupo de neuronas. El texto puede no cambiar. La
   comparación usa la última pasada normal como base, repite su configuración y reutiliza su semilla; si
   cambias el prompt o los parámetros después, primero genera una nueva pasada normal. En MoE, si el
@@ -703,8 +747,7 @@ el modelo cargado (`bridge`/`tokenizer`) es compartido.
 |---|---|
 | [docs/guia-docente.md](docs/guia-docente.md) | Cinco actividades de aula: cuatro con neuronas verificadas y una de ruteo MoE |
 | [docs/guion-video.md](docs/guion-video.md) | Guion de un video de 3 minutos para mostrar la herramienta |
-| [NEXT_STEPS.md](NEXT_STEPS.md) | Estado de Docker, TransformerLens y mejoras implementadas |
-| [plan-mejoras.md](plan-mejoras.md) | Estado del plan de mejoras y alcance deliberado |
+| [NEXT_STEPS.md](NEXT_STEPS.md) | Plan consolidado: estado de mejoras, detalle de implementación y plan de investigación |
 
 ## Licencia
 

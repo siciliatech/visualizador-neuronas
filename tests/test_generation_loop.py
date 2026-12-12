@@ -35,6 +35,7 @@ def run_generation(
     capture_all=False,
     ablation=None,
     seed=None,
+    neurons_per_layer=1,
 ):
     calls = []
 
@@ -68,7 +69,14 @@ def run_generation(
         new_past = None
         if use_cache and (prefill_past or n > 1):
             new_past = {"length": len(context_ids)}
-        return logits, activations, attention, state, new_past
+        logit_lens = {
+            "top_k": 5,
+            "layers": {
+                f"layer_{layer}": [{"token": f"t{n}", "prob": 0.9, "token_id": n}]
+                for layer in range(layers)
+            },
+        }
+        return logits, activations, attention, state, new_past, logit_lens
 
     token_iter = iter(token_sequence)
 
@@ -82,7 +90,7 @@ def run_generation(
         "bridge": object(),
         "tokenizer": tokenizer,
         "labels": [f"layer_{layer}" for layer in range(layers)],
-        "neurons_per_layer": 1,
+        "neurons_per_layer": neurons_per_layer,
         "module_path": server.MLP_NEURON_HOOK,
     }
 
@@ -192,7 +200,22 @@ def test_kv_cache_no_cambia_la_salida(monkeypatch):
     _, full = run_generation(monkeypatch, [1, 2, 3], tokens=3, use_kv=False, seed=123)
     _, kv = run_generation(monkeypatch, [1, 2, 3], tokens=3, use_kv=True, seed=123)
 
-    assert kv == full
+    def normalize(frames):
+        normalized = []
+        for frame in frames:
+            frame = dict(frame)
+            manifest = frame.get("manifest")
+            if isinstance(manifest, dict):
+                manifest = dict(manifest)
+                runtime = dict(manifest.get("runtime") or {})
+                runtime.pop("kv_cache_enabled", None)
+                manifest["runtime"] = runtime
+                manifest.pop("generated_at", None)
+                frame["manifest"] = manifest
+            normalized.append(frame)
+        return normalized
+
+    assert normalize(kv) == normalize(full)
 
 
 def test_si_el_prefill_no_devuelve_cache_se_usa_el_contexto_completo(monkeypatch):
@@ -325,8 +348,10 @@ def test_ablacion_se_declara_en_meta_y_se_aplica_en_cada_forward(monkeypatch):
         ablation={"layer": 0, "neuron": 0},
     )
 
-    assert frames[0]["ablation"] == {"layer": 0, "neuron": 0}
-    assert [call["ablation"] for call in calls] == [(0, 0), (0, 0)]
+    assert frames[0]["ablation"]["layer"] == 0
+    assert frames[0]["ablation"]["neuron"] == 0
+    assert frames[0]["ablation"]["neurons"] == [0]
+    assert [call["ablation"] for call in calls] == [(0, [0]), (0, [0])]
 
 
 def test_ablacion_fuera_de_rango_devuelve_error_sin_forward(monkeypatch):
@@ -358,6 +383,22 @@ def test_ablacion_de_neurona_fuera_de_rango_devuelve_error_sin_forward(monkeypat
     assert error["code"] == "invalid_request"
     assert error["recoverable"] is True
     assert "neuronas" in error["message"]
+
+
+def test_ablacion_de_grupo_se_normaliza_y_aplica(monkeypatch):
+    calls, frames = run_generation(
+        monkeypatch,
+        [1, 2],
+        tokens=2,
+        neurons_per_layer=3,
+        ablation={"layer": 0, "neurons": [1, 0, 1]},
+    )
+
+    assert any(f.get("type") == "meta" for f in frames), frames
+    meta = next(f for f in frames if f.get("type") == "meta")
+    assert meta["ablation"]["layer"] == 0
+    assert meta["ablation"]["neurons"] == [1, 0]
+    assert [call["ablation"] for call in calls] == [(0, [1, 0]), (0, [1, 0])]
 
 
 def test_meta_incluye_la_semilla_pedida(monkeypatch):

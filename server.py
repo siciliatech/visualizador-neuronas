@@ -1,9 +1,11 @@
 import asyncio
 import gc
+import importlib.metadata
 import json
 import logging
 import math
 import os
+import platform
 import re
 import secrets
 import time
@@ -11,9 +13,11 @@ from pathlib import Path
 from typing import Literal
 
 import torch
+import transformer_lens
+import transformers
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from transformer_lens.model_bridge import TransformerBridge
 from transformers import AutoTokenizer
 
@@ -52,6 +56,160 @@ USE_KV_CACHE = os.getenv("VISUALIZER_KV_CACHE", "1").strip().lower() not in {
     "off",
 }
 
+# Fase GPU: dispositivo/dtype configurables. "auto" elige CUDA > MPS > CPU.
+VISUALIZER_DEVICE = os.getenv("VISUALIZER_DEVICE", "cpu").strip().lower() or "cpu"
+VISUALIZER_DTYPE = os.getenv("VISUALIZER_DTYPE", "auto").strip().lower() or "auto"
+# Guardia simple de VRAM (bytes). Si está definida y el dispositivo es CUDA,
+# se verifica memoria libre antes de cargar. Ej: VISUALIZER_MIN_VRAM_GB=6
+try:
+    VISUALIZER_MIN_VRAM_GB = float(os.getenv("VISUALIZER_MIN_VRAM_GB", "0") or "0")
+except ValueError:
+    VISUALIZER_MIN_VRAM_GB = 0.0
+
+# Logit lens: se puede desactivar para reducir costo de forward/cache.
+USE_LOGIT_LENS = os.getenv("VISUALIZER_LOGIT_LENS", "1").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+    "off",
+}
+
+
+def _pkg_version(name: str) -> str | None:
+    try:
+        return importlib.metadata.version(name)
+    except Exception:
+        return None
+
+
+def resolve_device(requested: str = VISUALIZER_DEVICE) -> str:
+    req = (requested or "cpu").strip().lower()
+    if req == "auto":
+        if torch.cuda.is_available():
+            return "cuda"
+        if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+            return "mps"
+        return "cpu"
+    if req.startswith("cuda") and not torch.cuda.is_available():
+        raise ModelLoadError("VISUALIZER_DEVICE=cuda pero CUDA no está disponible.")
+    if req == "mps" and not (
+        getattr(torch.backends, "mps", None) and torch.backends.mps.is_available()
+    ):
+        raise ModelLoadError("VISUALIZER_DEVICE=mps pero MPS no está disponible.")
+    return req
+
+
+def resolve_dtype(device: str, requested: str = VISUALIZER_DTYPE) -> torch.dtype | None:
+    req = (requested or "auto").strip().lower()
+    mapping = {
+        "float32": torch.float32,
+        "fp32": torch.float32,
+        "float16": torch.float16,
+        "fp16": torch.float16,
+        "bfloat16": torch.bfloat16,
+        "bf16": torch.bfloat16,
+    }
+    if req in mapping:
+        return mapping[req]
+    if req != "auto":
+        raise ModelLoadError(
+            f"VISUALIZER_DTYPE={requested!r} no soportado; usa auto/float32/float16/bfloat16."
+        )
+    if device.startswith("cuda"):
+        if torch.cuda.is_bf16_supported():
+            return torch.bfloat16
+        return torch.float16
+    if device == "mps":
+        return torch.float16
+    return torch.float32
+
+
+def guard_vram(device: str, min_gb: float = 0.0) -> None:
+    required = max(float(min_gb or 0.0), float(VISUALIZER_MIN_VRAM_GB or 0.0))
+    if required <= 0 or not device.startswith("cuda") or not torch.cuda.is_available():
+        return
+    free_bytes, _total = torch.cuda.mem_get_info()
+    free_gb = free_bytes / (1024**3)
+    if free_gb < required:
+        raise ModelLoadError(
+            f"VRAM libre insuficiente: {free_gb:.1f} GB disponibles, se requieren al menos {required:.1f} GB."
+        )
+
+
+def runtime_manifest() -> dict:
+    return {
+        "app": "visualizador-neuronas",
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+        "torch": torch.__version__,
+        "transformers": getattr(transformers, "__version__", _pkg_version("transformers")),
+        "transformer_lens": getattr(
+            transformer_lens, "__version__", _pkg_version("transformer-lens")
+        ),
+        "kv_cache_enabled": USE_KV_CACHE,
+        "logit_lens_enabled": USE_LOGIT_LENS,
+        "device_config": VISUALIZER_DEVICE,
+        "dtype_config": VISUALIZER_DTYPE,
+        "min_vram_gb": VISUALIZER_MIN_VRAM_GB,
+    }
+
+
+def model_runtime(model: dict) -> dict:
+    bridge = model["bridge"]
+    device = "unknown"
+    dtype = "unknown"
+    try:
+        param = next(bridge.parameters())
+        device = str(param.device)
+        dtype = str(param.dtype).replace("torch.", "")
+    except Exception:
+        pass
+    return {"device": device, "dtype": dtype}
+
+
+def build_run_manifest(
+    *,
+    model_key: str,
+    spec: dict,
+    model: dict,
+    req: "GenerateRequest",
+    generation_seed: int,
+    selected_layer: int,
+    layers_meta: list[dict],
+    active_params: dict | None,
+    neurons_per_layer: int,
+    n_layers: int,
+) -> dict:
+    return {
+        "schema_version": 1,
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "runtime": runtime_manifest(),
+        "model": {
+            "key": model_key,
+            "hf_id": spec["hf_id"],
+            "label": spec["label"],
+            "chat": bool(spec.get("chat")),
+            "architecture": model.get("architecture", "dense"),
+            "unit": model.get("unit", "neuron"),
+            "n_layers": n_layers,
+            "neurons_per_layer": neurons_per_layer,
+            "module_path": model.get("module_path"),
+            "layers_meta": layers_meta,
+            **model_runtime(model),
+        },
+        "request": {
+            "prompt": req.prompt,
+            "tokens": req.tokens,
+            "seed": generation_seed,
+            "capture_all": bool(req.capture_all),
+            "selected_layer": selected_layer,
+            "ablation": req.ablation.model_dump() if req.ablation else None,
+            "params": req.params.model_dump(),
+        },
+        "active_params": active_params,
+    }
+
+
 # Cada modelo se carga bajo demanda y se descarga el anterior para no agotar la RAM.
 MODEL_REGISTRY = {
     "gpt2": {
@@ -75,6 +233,26 @@ MODEL_REGISTRY = {
         "chat": False,
         "architecture": "moe",
     },
+    "olmoe-1b-7b": {
+        "hf_id": "allenai/OLMoE-1B-7B-0924",
+        "label": "OLMoE-1B-7B (MoE real, GPU recomendada)",
+        "chat": False,
+        "architecture": "moe",
+        "min_vram_gb": 12,
+    },
+    "mixtral-8x7b": {
+        "hf_id": "mistralai/Mixtral-8x7B-v0.1",
+        "label": "Mixtral-8x7B (MoE real, GPU grande)",
+        "chat": False,
+        "architecture": "moe",
+        "min_vram_gb": 24,
+    },
+    "llama-3.1-8b": {
+        "hf_id": "meta-llama/Llama-3.1-8B",
+        "label": "Llama-3.1-8B (denso, GPU recomendada)",
+        "chat": False,
+        "min_vram_gb": 16,
+    },
 }
 
 
@@ -92,12 +270,37 @@ class SamplingParams(BaseModel):
 
 
 class AblationSpec(BaseModel):
-    """Neurona MLP que se fuerza a cero durante toda la generación."""
+    """Neurona(s) o experto(s) que se fuerzan a cero durante toda la generación."""
 
     model_config = ConfigDict(extra="forbid")
 
     layer: int = Field(ge=0)
-    neuron: int = Field(ge=0)
+    neuron: int | None = Field(default=None, ge=0)
+    neurons: list[int] | None = None
+
+    @model_validator(mode="after")
+    def normalize_neurons(self) -> "AblationSpec":
+        values = list(self.neurons or [])
+        if self.neuron is not None:
+            values.append(self.neuron)
+        # Dedup preservando orden
+        seen = set()
+        normalized = []
+        for value in values:
+            value = int(value)
+            if value < 0:
+                raise ValueError("neuron debe ser >= 0")
+            if value not in seen:
+                seen.add(value)
+                normalized.append(value)
+        if not normalized:
+            raise ValueError("ablation requiere neuron o neurons")
+        self.neurons = normalized
+        self.neuron = normalized[0]
+        return self
+
+    def neuron_list(self) -> list[int]:
+        return list(self.neurons or ([] if self.neuron is None else [self.neuron]))
 
 
 class GenerateRequest(BaseModel):
@@ -185,6 +388,7 @@ _current = {
 # En MLPs con compuerta (Qwen/LLaMA) es act(gate_proj(x)) * up_proj(x), es decir,
 # la neurona completa, no solo la compuerta.
 MLP_NEURON_HOOK = "blocks.{i}.mlp.hook_post"
+RESID_POST_HOOK = "blocks.{i}.hook_resid_post"
 
 # En capas MoE, `hook_post` devuelve d_model (la salida del bloque), no d_mlp.
 # La unidad visualizable es el experto: el peso que el router le asigna al
@@ -372,12 +576,33 @@ def load_model(key: str):
 
     spec = MODEL_REGISTRY[key]
     started = time.perf_counter()
-    logger.info("cargando modelo %s (%s)…", key, spec["hf_id"])
+    device = resolve_device()
+    dtype = resolve_dtype(device)
+    guard_vram(device, spec.get("min_vram_gb", 0.0))
+    logger.info(
+        "cargando modelo %s (%s) en device=%s dtype=%s…",
+        key,
+        spec["hf_id"],
+        device,
+        dtype,
+    )
     tokenizer = AutoTokenizer.from_pretrained(spec["hf_id"])
     # Sin enable_compatibility_mode(): usamos los pesos HF crudos (las mismas
     # activaciones que antes) y evitamos ~1,5 GB extra de procesado de pesos.
     # El alias blocks.{i}.mlp.hook_post ya viene registrado por el bridge.
-    bridge = TransformerBridge.boot_transformers(spec["hf_id"], device="cpu", tokenizer=tokenizer)
+    try:
+        bridge = TransformerBridge.boot_transformers(
+            spec["hf_id"], device=device, dtype=dtype, tokenizer=tokenizer
+        )
+    except TypeError:
+        bridge = TransformerBridge.boot_transformers(
+            spec["hf_id"], device=device, tokenizer=tokenizer
+        )
+        if dtype is not None:
+            try:
+                bridge = bridge.to(dtype=dtype)
+            except Exception:
+                logger.warning("No se pudo convertir bridge a dtype=%s", dtype)
     bridge.eval()
 
     n_layers = bridge.cfg.n_layers
@@ -573,24 +798,27 @@ def payload_size(payload: dict) -> int:
     return len(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
 
 
-def make_ablation_hook(neuron: int):
-    """Devuelve un hook de TransformerLens que apaga una neurona MLP.
+def make_ablation_hook(neurons: int | list[int]):
+    """Devuelve un hook de TransformerLens que apaga una o varias neuronas MLP.
 
     `hook_post` tiene forma [batch, posición, d_mlp]. Se clona la activación
     para no modificar tensores que el modelo pueda reutilizar y se deja el
     resto de neuronas intacto.
     """
 
+    indices = [neurons] if isinstance(neurons, int) else list(neurons)
+
     def ablate(tensor: torch.Tensor, hook) -> torch.Tensor:
         output = tensor.clone()
-        output[..., neuron] = 0.0
+        for neuron in indices:
+            output[..., neuron] = 0.0
         return output
 
     return ablate
 
 
-def make_expert_ablation_hook(expert: int):
-    """Apaga un experto poniendo a cero su peso en el router.
+def make_expert_ablation_hook(experts: int | list[int]):
+    """Apaga uno o varios expertos poniendo a cero su peso en el router.
 
     `hook_expert_weights` tiene forma [tokens, n_experts]. TransformerLens
     re-deriva la selección top-k después de una edición, así que el router
@@ -598,9 +826,12 @@ def make_expert_ablation_hook(expert: int):
     decisión, no solo escala su salida.
     """
 
+    indices = [experts] if isinstance(experts, int) else list(experts)
+
     def ablate(tensor: torch.Tensor, hook) -> torch.Tensor:
         output = tensor.clone()
-        output[..., expert] = 0.0
+        for expert in indices:
+            output[..., expert] = 0.0
         return output
 
     return ablate
@@ -672,6 +903,57 @@ def layer_routing(cache: dict, layer: int, n_experts_hint: int | None = None) ->
     }
 
 
+LOGIT_LENS_TOP_K = 5
+
+
+def compute_logit_lens(cache: dict, bridge, tokenizer, n_layers: int) -> dict:
+    """Top-k predicciones por capa usando el residuo post-bloque.
+
+    Aplica ln_final + unembed al último token de cada capa. Payload acotado:
+    solo top-k por capa.
+    """
+    layers = {}
+    for layer in range(n_layers):
+        hook_name = RESID_POST_HOOK.format(i=layer)
+        resid = cache.get(hook_name)
+        if resid is None:
+            continue
+        # resid: [batch, pos, d_model] o [pos, d_model] según pos_slice/modelo
+        if resid.ndim == 3:
+            vec = resid[0, -1]
+        elif resid.ndim == 2:
+            vec = resid[-1]
+        else:
+            continue
+        try:
+            with torch.no_grad():
+                ln = bridge.ln_final(vec.unsqueeze(0).unsqueeze(0))
+                logits = bridge.unembed(ln)[0, -1]
+                probs = torch.softmax(logits.float(), dim=-1)
+                k = min(LOGIT_LENS_TOP_K, probs.shape[-1])
+                values, indices = torch.topk(probs, k)
+        except Exception:
+            continue
+        preds = []
+        for prob, idx in zip(values.tolist(), indices.tolist()):
+            token_id = int(idx)
+            label = special_token_label(tokenizer, token_id)
+            if label is None:
+                try:
+                    label = tokenizer.decode([token_id])
+                except Exception:
+                    label = str(token_id)
+            preds.append(
+                {
+                    "token_id": token_id,
+                    "token": label,
+                    "prob": round(float(prob), 6),
+                }
+            )
+        layers[f"layer_{layer}"] = preds
+    return {"top_k": LOGIT_LENS_TOP_K, "layers": layers}
+
+
 def forward_once(
     ids: torch.Tensor,
     model: dict,
@@ -680,8 +962,8 @@ def forward_once(
     context_ids: list[int] | None = None,
     past: object | None = None,
     use_cache: bool = False,
-    ablation: tuple[int, int] | None = None,
-) -> tuple[torch.Tensor, dict, dict, dict, object | None]:
+    ablation: tuple[int, int | list[int]] | None = None,
+) -> tuple[torch.Tensor, dict, dict, dict, object | None, dict]:
     bridge = model["bridge"]
     tokenizer = model["tokenizer"]
     n_layers = len(model["labels"])
@@ -696,6 +978,7 @@ def forward_once(
             or name.endswith(".attn.hook_pattern")
             or name.endswith(".mlp.hook_expert_weights")
             or name.endswith(".mlp.hook_expert_indices")
+            or (USE_LOGIT_LENS and name.endswith(".hook_resid_post"))
         ),
         "return_cache_object": False,
         # Solo nos interesa la última posición: evita guardar el caché de todas
@@ -709,6 +992,7 @@ def forward_once(
     ablation_level = None
     if ablation is not None:
         layer_idx, neuron_idx = ablation
+        neurons = [neuron_idx] if isinstance(neuron_idx, int) else list(neuron_idx)
         hook_name, hook_factory = ablation_hook(model, layer_idx)
         ablation_hook_point = bridge.get_hook_point(hook_name)
         if ablation_hook_point is None:
@@ -716,7 +1000,7 @@ def forward_once(
         # Nivel propio para retirar solo este hook; run_with_cache usa un nivel
         # interno distinto para sus hooks de caché.
         ablation_level = bridge.context_level
-        ablation_hook_point.add_hook(hook_factory(neuron_idx), level=ablation_level)
+        ablation_hook_point.add_hook(hook_factory(neurons), level=ablation_level)
     try:
         with torch.no_grad():
             if use_cache:
@@ -802,8 +1086,13 @@ def forward_once(
         "layers": attn_layers,
         "routing": routing,
     }
+    logit_lens = (
+        compute_logit_lens(cache, bridge, tokenizer, n_layers)
+        if USE_LOGIT_LENS
+        else {"top_k": LOGIT_LENS_TOP_K, "layers": {}}
+    )
 
-    return logits, activations, attention, decode_state, new_past
+    return logits, activations, attention, decode_state, new_past, logit_lens
 
 
 def activation_stats(activations: dict[str, list[float]]) -> dict:
@@ -970,18 +1259,20 @@ async def process_generate(
         info = layer_meta(state, req.ablation.layer)
         is_expert = info.get("unit") == "expert" or (not info and state.get("unit") == "expert")
         limit = info.get("units") or state["neurons_per_layer"]
-        if req.ablation.neuron >= limit:
+        neurons = req.ablation.neuron_list()
+        out_of_range = [n for n in neurons if n >= limit]
+        if out_of_range:
             unit = "Experto" if is_expert else "Neurona"
             plural = "expertos" if is_expert else "neuronas"
             await send_error(
                 websocket,
                 "invalid_request",
-                f"{unit} de ablación {req.ablation.neuron} fuera de rango; la capa tiene "
+                f"{unit} de ablación {out_of_range[0]} fuera de rango; la capa tiene "
                 f"{limit} {plural} (0..{limit - 1}).",
                 recoverable=True,
             )
             return
-        ablation = (req.ablation.layer, req.ablation.neuron)
+        ablation = (req.ablation.layer, neurons)
 
     generation_seed = req.seed
     if generation_seed is None:
@@ -1008,7 +1299,7 @@ async def process_generate(
         generation_seed,
         (
             f"capa {ablation[0]} "
-            f"{'experto' if layer_meta(state, ablation[0]).get('unit') == 'expert' else 'neurona'} "
+            f"{'expertos' if layer_meta(state, ablation[0]).get('unit') == 'expert' else 'neuronas'} "
             f"{ablation[1]}"
             if ablation
             else "no"
@@ -1017,7 +1308,7 @@ async def process_generate(
 
     # Forward de calentamiento: confirma que los hooks disparan y nos da
     # el número real de neuronas antes de mandar el "meta" al frontend.
-    logits, activations, attention, decode_state, past = await asyncio.to_thread(
+    logits, activations, attention, decode_state, past, logit_lens = await asyncio.to_thread(
         forward_once,
         curr_ids,
         state,
@@ -1052,6 +1343,18 @@ async def process_generate(
         if state.get("architecture") not in {None, "dense"}:
             state.update(architecture_summary(layers_meta))
     active_params = active_params_summary(state["bridge"], layers_meta, routing)
+    manifest = build_run_manifest(
+        model_key=req.model,
+        spec=spec,
+        model=state,
+        req=req,
+        generation_seed=generation_seed,
+        selected_layer=selected_layer,
+        layers_meta=layers_meta,
+        active_params=active_params,
+        neurons_per_layer=neurons,
+        n_layers=n_layers,
+    )
 
     await websocket.send_json(
         {
@@ -1079,6 +1382,7 @@ async def process_generate(
             "capture_all": req.capture_all,
             "seed": generation_seed,
             "ablation": req.ablation.model_dump() if req.ablation else None,
+            "manifest": manifest,
             "attention": {
                 "available": bool(attention["layers"]),
                 "heads": attn_heads,
@@ -1141,6 +1445,7 @@ async def process_generate(
             "top": top_by_layer,
             "attention": attention_payload,
             "routing": routing,
+            "logit_lens": logit_lens,
         }
         await websocket.send_json(payload)
         logger.info(
@@ -1162,7 +1467,14 @@ async def process_generate(
             # completo. `context_ids` siempre lleva el contexto para las
             # etiquetas de atención.
             model_ids = torch.tensor([[next_token_id]]) if use_kv and past is not None else curr_ids
-            logits, activations, attention, decode_state, past = await asyncio.to_thread(
+            (
+                logits,
+                activations,
+                attention,
+                decode_state,
+                past,
+                logit_lens,
+            ) = await asyncio.to_thread(
                 forward_once,
                 model_ids,
                 state,
