@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>El interior de una neurona artificial</title>
+<link rel="stylesheet" href="vendor/driver.js/driver.css">
 <style>
   :root {
     color-scheme: dark;
@@ -52,7 +53,7 @@
   }
   h1 { margin: 0; font-size: clamp(1.15rem, 2.2vw, 1.7rem); letter-spacing: -.01em; }
   .tagline { margin: 3px 0 0; color: var(--muted); font-size: .9rem; max-width: 62ch; }
-  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .chip {
     font: 600 .72rem ui-monospace, SFMono-Regular, Menlo, monospace;
     color: var(--muted); background: rgba(148, 163, 184, .08);
@@ -574,6 +575,39 @@
     box-shadow: 0 10px 30px -10px #000;
   }
 
+  /* ---------- Recorrido guiado (Driver.js) ---------- */
+  .driver-popover.vn-tour {
+    max-width: min(360px, calc(100vw - 24px)); padding: 16px;
+    color: var(--text); background: #0b1424;
+    border: 1px solid rgba(34, 211, 238, .45); border-radius: 12px;
+    box-shadow: 0 18px 45px -12px #000; font-family: inherit;
+  }
+  .vn-tour .driver-popover-title { padding-right: 24px; font-size: 1rem; font-family: inherit; }
+  .vn-tour .driver-popover-description { color: var(--muted); font-size: .86rem; font-family: inherit; }
+  .vn-tour .driver-popover-description b { color: var(--text); }
+  .vn-tour .driver-popover-progress-text { color: var(--muted); font-size: .74rem; }
+  .vn-tour .driver-popover-close-btn { color: var(--muted); }
+  .vn-tour .driver-popover-close-btn:hover,
+  .vn-tour .driver-popover-close-btn:focus-visible { color: var(--accent); }
+  .vn-tour .driver-popover-footer-btn {
+    padding: 6px 12px; border-radius: 8px; font-size: .76rem; font-weight: 600;
+    color: var(--muted); background: transparent; border-color: var(--border);
+  }
+  .vn-tour .driver-popover-footer-btn:hover,
+  .vn-tour .driver-popover-footer-btn:focus-visible {
+    color: var(--accent); background: transparent; border-color: var(--accent);
+  }
+  .vn-tour .driver-popover-next-btn { color: #03212a; background: var(--accent); border-color: var(--accent); }
+  .vn-tour .driver-popover-next-btn:hover,
+  .vn-tour .driver-popover-next-btn:focus-visible { color: #03212a; background: #a5f3fc; }
+  .vn-tour .driver-popover-footer-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .vn-tour .driver-popover-arrow-side-left { border-left-color: #0b1424; }
+  .vn-tour .driver-popover-arrow-side-right { border-right-color: #0b1424; }
+  .vn-tour .driver-popover-arrow-side-top { border-top-color: #0b1424; }
+  .vn-tour .driver-popover-arrow-side-bottom { border-bottom-color: #0b1424; }
+  /* El popover de los iconos ? queda debajo del velo: durante el recorrido no se abre. */
+  .driver-active .help { pointer-events: none; }
+
   /* ---------- Ruteo MoE ---------- */
   .moe-panel { margin-top: 16px; padding: 16px; }
   .moe-panel[hidden] { display: none; }
@@ -691,6 +725,8 @@
     </div>
   </div>
   <div class="chips">
+    <button type="button" class="ghost-btn" id="tour-start"
+      title="Muestra qué hace cada parte de la herramienta">Recorrido guiado</button>
     <span class="chip" id="chip-model">modelo —</span>
     <span class="chip" id="chip-arch">denso</span>
     <span class="chip" id="chip-layers">— capas</span>
@@ -1110,6 +1146,7 @@
 
 <div id="tooltip"></div>
 
+<script src="vendor/driver.js/driver.js.iife.js"></script>
 <script>
   /* =========================================================
      Configuración y estado
@@ -5404,6 +5441,228 @@
   }).catch(() => {
     modelSelect.innerHTML = '<option value="qwen2.5-0.5b-instruct">Qwen2.5-0.5B-Instruct</option>';
   });
+
+  /* =========================================================
+     Recorrido guiado (onboarding con Driver.js, ver vendor/driver.js)
+     ========================================================= */
+  const TOUR_STORE = 'vn-tour-v1';
+  const tourStartBtn = document.getElementById('tour-start');
+  const createTour = window.driver?.js?.driver;
+  let tour = null;
+
+  const TOUR_STEPS = [
+    {
+      popover: {
+        title: 'Mirá dentro de un modelo de lenguaje',
+        description:
+          'Acá ves, en vivo, qué <b>neuronas</b> se activan mientras el modelo escribe, en qué ' +
+          '<b>palabras</b> se fija y qué cambia si <b>apagás</b> una neurona.<br><br>' +
+          'Este recorrido te muestra cada parte. No hace falta saber de IA.',
+        nextBtnText: 'Empezar',
+        prevBtnText: 'Ahora no',
+        disableButtons: [],
+        onPrevClick: () => tour?.destroy(),
+      },
+    },
+    {
+      target: () => document.querySelector('.intent'),
+      popover: {
+        title: 'Elegí qué querés hacer',
+        description:
+          'Podés <b>ver un modelo trabajando</b> o <b>comparar dos pasadas</b>. ' +
+          'La elección solo prepara la pantalla: no genera nada.',
+        side: 'bottom',
+      },
+    },
+    {
+      target: () => document.querySelector('.controls'),
+      popover: {
+        title: 'Prepará la prueba',
+        description:
+          'Elegí el <b>modelo</b>, escribí un <b>prompt</b> y cuántos <b>tokens</b> (trozos de ' +
+          'palabra) querés generar. El resto regula cuánto azar hay al elegir cada uno.<br><br>' +
+          'Con <b>Mixtral 8xTiny</b> ves un modelo MoE, donde un router elige <b>expertos</b>.',
+        side: 'bottom',
+      },
+    },
+    {
+      target: () => document.getElementById('preset').closest('.control'),
+      popover: {
+        title: '¿Es para una clase?',
+        description:
+          'Cada <b>preset</b> carga una actividad lista y abre una guía con pasos, una pregunta ' +
+          'para el grupo y qué <b>no</b> concluir.',
+        side: 'bottom',
+      },
+    },
+    {
+      target: () => sendBtn.closest('.control'),
+      interactive: true,
+      popover: {
+        title: 'Generá texto',
+        description:
+          'Pulsá <b>Generar</b> ahora si querés ver los paneles con datos: el recorrido sigue ' +
+          'mientras tanto.<br><br>La primera vez se descarga el modelo y puede tardar varios minutos.',
+        side: 'bottom',
+        align: 'end',
+      },
+    },
+    {
+      target: () => document.querySelector('.overview-panel'),
+      interactive: true,
+      popover: {
+        title: 'La señal recorre las capas',
+        description:
+          'Cada fila es una <b>capa</b> con sus neuronas más activas. Con cada token, la señal ' +
+          'pasa por todas, de arriba abajo.<br><br>Con datos, hacé clic en una fila para ver esa capa en el mapa.',
+        side: 'right',
+      },
+    },
+    {
+      target: () => document.querySelector('.heatmap-panel'),
+      interactive: true,
+      popover: {
+        title: 'El mapa de neuronas',
+        description:
+          'Cada celda es una neurona de la capa elegida (o un experto, si el modelo es MoE). ' +
+          'El color indica cuánto se activa.<br><br>La <b>forma</b> es decorativa: el lugar de cada ' +
+          'neurona en el dibujo es arbitrario.',
+        side: 'left',
+      },
+    },
+    {
+      target: () => document.querySelector('.side'),
+      interactive: true,
+      popover: {
+        title: 'Seguí una neurona y apagala',
+        description:
+          'Elegí una en el mapa o en el ranking para ver cómo cambia token a token.<br><br>' +
+          'Con <b>Ablar y regenerar</b> el modelo escribe de nuevo sin ella y comparás los dos ' +
+          'textos. A veces no cambia nada, y eso también es un resultado.',
+        side: 'left',
+      },
+    },
+    {
+      target: () => moePanel,
+      popover: {
+        title: 'Qué expertos trabajan',
+        description:
+          'Este modelo es <b>MoE</b>: en cada capa, el router elige unos pocos expertos por token. ' +
+          'Las celdas encendidas son los elegidos, y abajo ves si se repiten siempre los mismos.',
+        side: 'top',
+      },
+    },
+    {
+      target: () => document.querySelector('.attn-panel'),
+      interactive: true,
+      popover: {
+        title: 'En qué palabras se fija',
+        description:
+          'Cada <b>cabeza</b> de atención es un ayudante que mira palabras distintas del texto. ' +
+          'Elegí una y leé la frase que resume en qué se fijó.',
+        side: 'top',
+      },
+    },
+    {
+      target: () => document.getElementById('logit-lens-panel'),
+      popover: {
+        title: 'Qué respondería cada capa',
+        description:
+          'El <b>logit lens</b> muestra qué token predeciría el modelo si terminara en cada capa. ' +
+          'Sirve para ver en cuál aparece la respuesta final.',
+        side: 'top',
+      },
+    },
+    {
+      target: () => document.querySelector('.report-panel'),
+      popover: {
+        title: 'Informe, comparación y datos',
+        description:
+          'Al terminar, el informe cuenta en lenguaje claro qué pasó. Podés imprimirlo o descargar ' +
+          'las activaciones.<br><br>Para comparar, activá <b>todas las capas</b>, pulsá ' +
+          '<b>Guardar A</b>, generá otra pasada y pulsá <b>Comparar</b>.',
+        side: 'top',
+      },
+    },
+    {
+      target: () => tourStartBtn,
+      popover: {
+        title: 'Ya podés empezar',
+        description:
+          'Podés repetir el recorrido desde este botón. Si no conocés un control, su icono ' +
+          '<b>?</b> lo explica, y al final de la página está <b>¿Qué estoy viendo?</b>',
+        side: 'bottom',
+        align: 'end',
+      },
+    },
+  ];
+
+  function isShown(el) {
+    return Boolean(el) && el.getClientRects().length > 0;
+  }
+
+  // Los pasos salen de lo que hay en pantalla: el panel MoE solo aparece con un
+  // modelo MoE, y el modo presentación oculta varios paneles.
+  function tourSteps() {
+    return TOUR_STEPS
+      .filter((step) => !step.target || isShown(step.target()))
+      .map(({ target, interactive, popover }) => ({
+        ...(target ? { element: target } : {}),
+        disableActiveInteraction: !interactive,
+        popover: { ...popover },
+      }));
+  }
+
+  // Durante una generación crecen paneles que están por encima del paso actual:
+  // sin esto, el recuadro quedaría corrido.
+  const tourLayoutObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(() => { if (tour?.isActive()) tour.refresh(); })
+    : null;
+
+  function startTour() {
+    if (!createTour || tour?.isActive()) return;
+    closeHelp();
+    tour = createTour({
+      steps: tourSteps(),
+      animate: !REDUCED,
+      smoothScroll: !REDUCED,
+      overlayColor: '#020617',
+      overlayOpacity: 0.72,
+      overlayClickBehavior: 'none',
+      stagePadding: 6,
+      stageRadius: 14,
+      popoverClass: 'vn-tour',
+      showProgress: true,
+      progressText: '{{current}} de {{total}}',
+      nextBtnText: 'Siguiente',
+      prevBtnText: 'Anterior',
+      doneBtnText: 'Listo',
+      closeBtnLabel: 'Cerrar el recorrido',
+      onDestroyed: () => {
+        tourLayoutObserver?.disconnect();
+        try { localStorage.setItem(TOUR_STORE, 'visto'); } catch {}
+      },
+    });
+    tourLayoutObserver?.observe(document.body);
+    tour.drive();
+  }
+
+  // Se abre solo la primera vez. Quien ya usó la guía de clase o tiene el modo
+  // presentación activo no es nuevo: no lo interrumpimos.
+  function shouldOfferTour() {
+    try {
+      return !localStorage.getItem(TOUR_STORE) && !localStorage.getItem(GUIDE_STORE);
+    } catch {
+      return false;
+    }
+  }
+
+  if (createTour) {
+    tourStartBtn.addEventListener('click', startTour);
+    if (shouldOfferTour()) startTour();
+  } else {
+    tourStartBtn.hidden = true;
+  }
 </script>
 </body>
 </html>

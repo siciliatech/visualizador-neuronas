@@ -13,6 +13,7 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.14.1 \
  && pip install -r requirements.txt
 
 COPY server.py index.html ./
+COPY vendor vendor
 COPY scripts/preload_models.py scripts/preload_models.py
 
 EXPOSE 8000

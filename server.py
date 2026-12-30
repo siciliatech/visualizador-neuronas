@@ -17,6 +17,7 @@ import transformer_lens
 import transformers
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from transformer_lens.model_bridge import TransformerBridge
 from transformers import AutoTokenizer
@@ -361,7 +362,11 @@ class ModelLoadError(RuntimeError):
     """Fallo al cargar el modelo; se reporta como error no recuperable."""
 
 
+VENDOR_PATH = Path(__file__).resolve().parent / "vendor"
+
 app = FastAPI(title="Visualizador de Activación Neuronal")
+# Librerías del frontend incluidas en el repositorio (sin CDN: funciona offline).
+app.mount("/vendor", StaticFiles(directory=VENDOR_PATH), name="vendor")
 
 # El modelo se comparte entre conexiones, pero la carga y la generación se
 # serializan: así nadie cambia el modelo mientras otro está haciendo forwards.

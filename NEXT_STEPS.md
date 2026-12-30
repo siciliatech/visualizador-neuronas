@@ -28,6 +28,7 @@ denso de 8B) queda como siguiente objetivo y no está implementada en esta entre
 | Calidad continua | Hecho | Tests unitarios y de integración, lint y CI. |
 | Uso educativo | Hecho | Presets de actividad, guía de clase con pasos/preguntas/advertencias, progreso guardado, modo presentación, reinicio por alumno y preguntas/advertencias en contexto en los paneles clave. |
 | Reproducibilidad y CLI | Hecho | Manifiesto JSON por corrida (versiones, device/dtype, semilla, parámetros), botón de descarga, metadatos en Parquet y `scripts/run_capture.py`. |
+| Recorrido guiado | Hecho | Onboarding con Driver.js (MIT, incluido en `vendor/`): 12 pasos, 13 con un modelo MoE; se abre en la primera visita y se repite desde el encabezado. |
 | Informe imprimible | Hecho | Botón Imprimir con vista limpia para guardar el informe como PDF. |
 | Atención explicada | Hecho | Introducción en lenguaje llano, frase «Lectura» dinámica, etiquetas sin jerga y ayudas **?**. |
 | Forma del mapa | Hecho | Selector cuadrícula / cerebro / chip; decorativo, la cuadrícula sigue por defecto. |
