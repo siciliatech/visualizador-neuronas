@@ -81,6 +81,14 @@ def parse_ablation(value: str | None) -> tuple[int, int] | None:
     return layer, neuron
 
 
+def expected_ablation(ablation: tuple[int, int] | None) -> dict | None:
+    """Forma normalizada con la que el servidor repite la ablación en `meta`."""
+    if ablation is None:
+        return None
+    layer, neuron = ablation
+    return {"layer": layer, "neuron": neuron, "neurons": [neuron]}
+
+
 def fail(message: str) -> int:
     print(f"FALLO: {message}", file=sys.stderr)
     return 1
@@ -148,13 +156,10 @@ async def run(args: argparse.Namespace) -> int:
                     return fail("meta no trae layers/neurons_per_layer")
                 if bool(data.get("capture_all")) != args.capture_all:
                     return fail("meta.capture_all no coincide con --capture-all")
-                expected_ablation = (
-                    {"layer": ablation[0], "neuron": ablation[1]} if ablation is not None else None
-                )
-                if data.get("ablation") != expected_ablation:
+                expected = expected_ablation(ablation)
+                if data.get("ablation") != expected:
                     return fail(
-                        f"meta.ablation {data.get('ablation')!r} no coincide con "
-                        f"{expected_ablation!r}"
+                        f"meta.ablation {data.get('ablation')!r} no coincide con {expected!r}"
                     )
                 if ablation is not None:
                     if not 0 <= ablation[0] < data["layers"]:

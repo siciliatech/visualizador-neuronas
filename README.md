@@ -422,14 +422,14 @@ grande la fracción baja y el ahorro de cómputo se vuelve visible. **La memoria
 expertos siguen cargados aunque no se usen; lo que se ahorra es cómputo, no RAM/VRAM.
 
 **Ablación de experto/grupo.** El botón **Apagar experto(s) y regenerar** pone a cero el peso de los expertos seleccionados en
-`hook_expert_weights`. TransformerLens vuelve a derivar el top-k desde el tensor editado, así que el
-router elige al siguiente mejor experto y la intervención quita al experto de la decisión (no solo
-escala su salida). Consecuencia esperada: si el experto alternativo no estaba en el top-k original, el
-segundo slot puede quedar con peso `0`. La semilla, el prompt y el muestreo se reutilizan igual que en
-la ablación densa.
+`hook_expert_weights`. En TransformerLens 4.2 ese tensor solo trae el peso de los expertos elegidos (el
+resto llega en `0`), así que no entra un reemplazo: el lugar del experto apagado queda vacío y los demás
+conservan su peso, sin renormalizar. El panel de ruteo muestra solo los expertos con peso mayor que
+cero. La semilla, el prompt y el muestreo se reutilizan igual que en la ablación densa.
 
-**Qué NO hace todavía.** No hay soporte GPU en esta versión: OLMoE, Mixtral real o un denso de 8B no
-entran en el objetivo de 16 GB de RAM/CPU. La comparación cross-model ya compara métricas normalizadas,
+**Qué NO hace todavía.** OLMoE, Mixtral real y un denso de 8B aparecen en el desplegable, pero no entran
+en el objetivo de 16 GB de RAM/CPU: sin GPU el servidor los rechaza antes de descargarlos (ver
+[Rendimiento](#rendimiento)). La comparación cross-model ya compara métricas normalizadas,
 pero no alinea índices de neurona con índices de experto porque son unidades distintas.
 
 ### Exportar activaciones
@@ -677,7 +677,8 @@ el modelo cargado (`bridge`/`tokenizer`) es compartido.
 - **GPU (fase 3):** `VISUALIZER_DEVICE` (`cpu`/`auto`/`cuda`/`mps`), `VISUALIZER_DTYPE`
   (`auto`/`float32`/`float16`/`bfloat16`) y `VISUALIZER_MIN_VRAM_GB` controlan dispositivo, tipo y guardia
   de VRAM. Hay presets de modelos grandes (OLMoE-1B-7B, Mixtral-8x7B, Llama-3.1-8B); su uso real depende
-  del hardware/GPU y acceso al modelo.
+  del hardware/GPU y acceso al modelo. En CPU se rechazan antes de descargar nada;
+  `VISUALIZER_ALLOW_LARGE_CPU=1` los habilita si el equipo tiene RAM suficiente.
 - **Logit lens:** se calcula por defecto en cada paso; `VISUALIZER_LOGIT_LENS=0` lo desactiva para reducir costo de forward/cache cuando no se necesita.
 - **Payload por capa:** cada `step` bajó de tamaño al enviar solo la capa visible. Medido con el smoke
   test (incluyendo `top` y `attention` completos): GPT-2 ~32–36 KiB por token (antes ~258 KiB, ~8× menos)
@@ -725,10 +726,10 @@ el modelo cargado (`bridge`/`tokenizer`) es compartido.
   generación larga con muchas capas puede consumir cientos de MB. En modo normal no se paga ese coste.
   El Parquet se escribe sin compresión para no añadir dependencias al navegador.
 - **Ablación:** apaga una neurona/experto o un grupo en la misma capa por generación; no hace
-  *activation patching* ni permite apagar un grupo de neuronas. El texto puede no cambiar. La
+  *activation patching* ni permite apagar unidades de capas distintas a la vez. El texto puede no cambiar. La
   comparación usa la última pasada normal como base, repite su configuración y reutiliza su semilla; si
-  cambias el prompt o los parámetros después, primero genera una nueva pasada normal. En MoE, si el
-  experto alternativo no estaba en el top-k original, el segundo slot puede quedar con peso `0`.
+  cambias el prompt o los parámetros después, primero genera una nueva pasada normal. En MoE, el
+  lugar del experto apagado queda vacío: no entra un reemplazo.
 - **MoE:** `mixtral-tiny` tiene pesos aleatorios: el texto no es coherente y el ruteo no representa el
   de un Mixtral entrenado. La unidad del heatmap es el peso del router, no la activación interna del
   experto. `active_params` es una **estimación** por ruteo, no una medición de latencia o energía; en

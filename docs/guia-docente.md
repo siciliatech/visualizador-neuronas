@@ -137,7 +137,7 @@ ejemplo `La capital de Francia es`.
 4. Miren **«¿Siempre elige los mismos?»**: la barra acumulada muestra qué expertos se repiten y cuáles
    casi nunca aparecen.
 5. Hagan clic en una celda de experto y luego en **Apagar experto y regenerar**. Compará el texto y el
-   ruteo: el experto desaparece de la decisión y el router puede elegir otro.
+   ruteo: el experto desaparece de la decisión y su lugar queda vacío.
 
 **Pregunta:** si un experto no se usa nunca, ¿el modelo «lo desperdicia»? (No necesariamente: puede
 especializarse en otros tipos de texto, aunque con este modelo aleatorio no podremos comprobarlo.)
@@ -159,7 +159,7 @@ por qué no alcanza para decir que es «mejor»?**
 - **Mostrar actividad no es explicar significado.** Vemos números que suben y bajan, no ideas.
 - **La forma cerebro/chip es decorativa.**
 - **Es un modelo chico** (0,5 mil millones de parámetros). Los modelos grandes son mucho más complejos.
-- **La ablación apaga una sola neurona**; no hay activation patching ni grupos de neuronas.
+- **La ablación apaga una neurona, o un grupo de la misma capa**; no hay activation patching.
 - **El modelo MoE de la actividad 5 no está entrenado.** Sirve para ver el mecanismo, no para sacar
   conclusiones sobre qué «sabe» un experto. Los MoE reales necesitan GPU y quedan fuera de esta guía.
 - **No se comparan índices de neurona con índices de experto.** Sí se pueden comparar métricas

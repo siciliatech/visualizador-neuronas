@@ -1234,6 +1234,8 @@
   };
   let selectedLayer = 0;
   let selectedNeuron = null;
+  // Unidad a seleccionar cuando el servidor confirme el cambio de capa.
+  let pendingUnit = null;
   let ablationSelection = [];
   let scaleMax = 1;
   let prev = {}, curr = {}, topkData = {};
@@ -2379,9 +2381,9 @@
         const prob = Number(p.prob || 0);
         const pct = (prob * 100).toFixed(1);
         const weight = i === 0 ? 'font-weight:600;' : '';
-        return `<div style="display:flex;justify-content:space-between;gap:8px;${weight}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${token}</span><span style="color:#64748b">${pct}%</span></div>`;
+        return `<div style="display:flex;justify-content:space-between;gap:8px;${weight}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${token}</span><span style="color:var(--muted)">${pct}%</span></div>`;
       }).join('');
-      return `<div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px;background:#fff"><div style="font-size:12px;color:#475569;margin-bottom:4px">Capa ${layer}</div>${rows || '<div class="muted">—</div>'}</div>`;
+      return `<div style="border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--panel);color:var(--text)"><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Capa ${layer}</div>${rows || '<div class="muted">—</div>'}</div>`;
     }).join('');
   }
 
@@ -2577,8 +2579,8 @@
       const layer = Number(cell.dataset.layer);
       const expert = Number(cell.dataset.expert);
       if (!Number.isInteger(layer) || !Number.isInteger(expert)) return;
-      if (layer !== selectedLayer) setLayer(layer);
-      selectNeuron(expert);
+      if (layer === selectedLayer) selectNeuron(expert);
+      else requestLayer(layer, expert);
     });
   }
 
@@ -2628,21 +2630,26 @@
   /* =========================================================
      Eventos de selección
      ========================================================= */
+  // Pide otra capa al servidor, que responde con `layer` usando las activaciones
+  // completas del último paso. `unit` queda seleccionada al llegar la respuesta.
+  function requestLayer(layer, unit = null) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      pendingUnit = unit === null ? null : { layer, unit };
+      ws.send(JSON.stringify({ type: 'select_layer', layer }));
+    } else {
+      pendingUnit = null;
+      setLayer(layer);
+      if (unit !== null) selectNeuron(unit);
+    }
+  }
+
   overview.addEventListener('click', (e) => {
     const r = overview.getBoundingClientRect();
     const h = canvasH(overview);
     const rowH = h / META.layers;
     const y = (e.clientY - r.top) * (h / r.height);
     const l = Math.floor(y / rowH);
-    if (l >= 0 && l < META.layers) {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        // El servidor responde con `layer` usando las activaciones completas
-        // del último paso, sin reenviar todas las capas en cada token.
-        ws.send(JSON.stringify({ type: 'select_layer', layer: l }));
-      } else {
-        setLayer(l);
-      }
-    }
+    if (l >= 0 && l < META.layers) requestLayer(l);
   });
 
   heatmap.addEventListener('mousemove', (e) => {
@@ -2781,7 +2788,9 @@
         : (plural ? `las <b>neuronas ${neurons.join(', ')}</b>` : `la <b>neurona ${neurons[0]}</b>`);
       parts.push(
         `<p class="report-note">Ablación activa: ${ablationPhrase} de la ` +
-        `<b>capa ${r.ablation.layer}</b> se ${reportMoe ? 'quitaron del ruteo' : plural ? 'forzaron a 0' : 'forzó a 0'} durante ` +
+        `<b>capa ${r.ablation.layer}</b> se ${reportMoe
+          ? (plural ? 'quitaron del ruteo' : 'quitó del ruteo')
+          : (plural ? 'forzaron a 0' : 'forzó a 0')} durante ` +
         `toda la generación. Las activaciones mostradas ya incluyen ese cambio.</p>`
       );
     }
@@ -4552,6 +4561,8 @@
       setBadge('error', 'desconectado');
       sendBtn.disabled = true;
       updateAblationButton();
+      updateExportButtons();
+      updateCompareControls();
       clearTimeout(reconnectTimer);
       reconnectTimer = setTimeout(connect, 2000);
     };
@@ -4582,6 +4593,8 @@
           renderAblation();
         }
         updateAblationButton();
+        updateExportButtons();
+        updateCompareControls();
         return;
       }
 
@@ -4685,6 +4698,11 @@
             ? data.activations
             : undefined;
           setLayer(data.layer, values);
+          if (pendingUnit && pendingUnit.layer === data.layer) {
+            const { unit } = pendingUnit;
+            pendingUnit = null;
+            selectNeuron(unit);
+          }
         }
         return;
       }
@@ -4783,6 +4801,7 @@
     if (!ws || ws.readyState !== WebSocket.OPEN || running) return;
     const ablation = pendingAblation;
     pendingAblation = null;
+    pendingUnit = null;
     lastErrorMessage = '';
     running = true;
     runSerial += 1;
@@ -5127,7 +5146,7 @@
     },
     act2: {
       model: 'qwen2.5-0.5b-instruct',
-      prompt: '¿Cuál es la capital de Francia?',
+      prompt: 'Escribe una frase corta sobre el mar.',
       tokens: 40,
       mode: 'greedy',
       temperature: 0.8,
@@ -5139,7 +5158,7 @@
     },
     act3: {
       model: 'qwen2.5-0.5b-instruct',
-      prompt: 'El gato se subió al tejado porque tenía miedo del perro.',
+      prompt: '¿Qué cosas te puedo preguntar?',
       tokens: 40,
       mode: 'greedy',
       temperature: 0.8,
@@ -5151,7 +5170,7 @@
     },
     act4: {
       model: 'qwen2.5-0.5b-instruct',
-      prompt: 'El gato se subió al tejado porque tenía miedo del perro.',
+      prompt: 'Escribe una frase corta sobre el mar.',
       tokens: 40,
       mode: 'greedy',
       temperature: 0.8,
@@ -5302,8 +5321,7 @@
     prev = {};
     topkData = {};
     attnData = { tokens: [], layers: {} };
-    routingLoad = {};
-    routingLoadSteps = 0;
+    pendingUnit = null;
     selectedNeuron = null;
     ablationSelection = [];
     spark = [];
@@ -5316,7 +5334,8 @@
     META.manifest = null;
     renderAblation();
     renderReport();
-    renderRouting();
+    renderLogitLens(null);
+    resetRouting();
     renderAttnHeads();
     renderTopk();
     updateDetail();
@@ -5351,7 +5370,9 @@
     topPInput.value = String(preset.top_p);
     repPenaltyInput.value = String(preset.repetition_penalty);
     noRepeatNgramInput.value = String(preset.no_repeat_ngram);
-    captureAllInput.checked = Boolean(preset.capture_all);
+    // Con la comparación preparada, el preset no debe apagar la captura completa.
+    const comparing = intentCompareBtn.getAttribute('aria-pressed') === 'true';
+    captureAllInput.checked = Boolean(preset.capture_all) || comparing;
     applyingPreset = false;
     updateExportButtons();
     updateCompareControls();
