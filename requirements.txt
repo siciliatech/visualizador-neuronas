@@ -8,7 +8,7 @@
 # el torch CPU ya instalado y no descarga ruedas CUDA.
 
 torch==2.14.1
-transformers==5.20.2
+transformers==5.27.1
 transformer-lens==4.2.0
 
 fastapi==0.149.0
