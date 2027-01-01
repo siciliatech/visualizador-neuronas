@@ -201,3 +201,21 @@ def test_active_params_descuenta_expertos_no_elegidos():
     assert summary["active_params"] == 2000
     assert summary["active_fraction"] == 0.4
     assert summary["expert_params_total"] == 4000
+
+
+def test_layer_routing_no_cuenta_como_elegido_un_experto_con_peso_cero():
+    # Así queda el ruteo tras apagar el experto 6: TransformerLens completa el
+    # top-k con un experto cualquiera de peso 0, incluso el mismo que se apagó.
+    weights = torch.zeros(1, 8)
+    weights[0, 7] = 0.4
+    cache = {
+        "blocks.0.mlp.hook_expert_indices": torch.tensor([[7, 6]]),
+        "blocks.0.mlp.hook_expert_weights": weights,
+    }
+
+    routing = server.layer_routing(cache, 0, n_experts_hint=8)
+
+    assert routing["experts"] == [7]
+    assert routing["weights"] == [0.4]
+    assert routing["top_k"] == 2
+    assert routing["n_experts"] == 8

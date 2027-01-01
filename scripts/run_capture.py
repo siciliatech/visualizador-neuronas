@@ -84,15 +84,17 @@ def run(req: server.GenerateRequest, *, selected_layer: int = 0) -> dict:
     spec = server.MODEL_REGISTRY[req.model]
     n_layers = len(state["labels"])
     selected_layer = max(0, min(selected_layer, n_layers - 1))
-    ablation = (req.ablation.layer, req.ablation.neuron) if req.ablation else None
+    ablation = (req.ablation.layer, req.ablation.neuron_list()) if req.ablation else None
 
-    if req.ablation is not None:
-        info = server.layer_meta(state, req.ablation.layer)
+    if ablation is not None:
+        ablation_layer, ablation_units = ablation
+        if not (0 <= ablation_layer < n_layers):
+            raise ValueError(f"capa de ablación fuera de rango: {ablation_layer}")
+        info = server.layer_meta(state, ablation_layer)
         limit = info.get("units") or state["neurons_per_layer"]
-        if not (0 <= req.ablation.layer < n_layers):
-            raise ValueError(f"capa de ablación fuera de rango: {req.ablation.layer}")
-        if not (0 <= req.ablation.neuron < limit):
-            raise ValueError(f"neurona/experto de ablación fuera de rango: {req.ablation.neuron}")
+        for unit in ablation_units:
+            if not (0 <= unit < limit):
+                raise ValueError(f"neurona/experto de ablación fuera de rango: {unit}")
 
     generation_seed = req.seed if req.seed is not None else int(torch.seed() % (2**31))
     torch.manual_seed(generation_seed)
@@ -108,7 +110,7 @@ def run(req: server.GenerateRequest, *, selected_layer: int = 0) -> dict:
     past = None
 
     with torch.inference_mode():
-        logits, activations, attention, decode_state, past = server.forward_once(
+        logits, activations, attention, decode_state, past, _ = server.forward_once(
             curr_ids,
             state,
             decode_state,
@@ -146,7 +148,7 @@ def run(req: server.GenerateRequest, *, selected_layer: int = 0) -> dict:
 
         steps = []
         stop_reason = "limit"
-        for _ in range(req.tokens):
+        for step in range(req.tokens):
             next_token_id = server.sample_next_token(logits[:, -1, :], seen_ids, req.params)
             if next_token_id in eos_ids:
                 stop_reason = "eos"
@@ -172,7 +174,11 @@ def run(req: server.GenerateRequest, *, selected_layer: int = 0) -> dict:
             }
             steps.append(step_payload)
 
-            logits, activations, attention, decode_state, past = server.forward_once(
+            # Después del último token no hace falta otro forward.
+            if step + 1 >= req.tokens:
+                break
+
+            logits, activations, attention, decode_state, past, _ = server.forward_once(
                 curr_ids[:, -1:] if use_kv else curr_ids,
                 state,
                 decode_state,

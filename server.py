@@ -66,6 +66,15 @@ try:
 except ValueError:
     VISUALIZER_MIN_VRAM_GB = 0.0
 
+# Los presets grandes (con `min_vram_gb`) no se cargan en CPU por defecto: bajarían
+# decenas de GB y agotarían la RAM. VISUALIZER_ALLOW_LARGE_CPU=1 lo permite.
+ALLOW_LARGE_CPU = os.getenv("VISUALIZER_ALLOW_LARGE_CPU", "0").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+
 # Logit lens: se puede desactivar para reducir costo de forward/cache.
 USE_LOGIT_LENS = os.getenv("VISUALIZER_LOGIT_LENS", "1").strip().lower() not in {
     "0",
@@ -134,6 +143,17 @@ def guard_vram(device: str, min_gb: float = 0.0) -> None:
         raise ModelLoadError(
             f"VRAM libre insuficiente: {free_gb:.1f} GB disponibles, se requieren al menos {required:.1f} GB."
         )
+
+
+def guard_cpu(device: str, spec: dict) -> None:
+    """Rechaza en CPU los modelos pensados para GPU, antes de descargarlos."""
+    if device != "cpu" or not spec.get("min_vram_gb") or ALLOW_LARGE_CPU:
+        return
+    raise ModelLoadError(
+        f"{spec['label']} necesita una GPU con al menos {spec['min_vram_gb']} GB libres; "
+        "no se descargó nada. Usa VISUALIZER_DEVICE=cuda, o VISUALIZER_ALLOW_LARGE_CPU=1 "
+        "si tu equipo tiene RAM suficiente."
+    )
 
 
 def runtime_manifest() -> dict:
@@ -211,6 +231,7 @@ def build_run_manifest(
 
 
 # Cada modelo se carga bajo demanda y se descarga el anterior para no agotar la RAM.
+# `min_vram_gb` cubre al menos los pesos en 16 bits (bfloat16/float16).
 MODEL_REGISTRY = {
     "gpt2": {
         "hf_id": "gpt2",
@@ -238,14 +259,14 @@ MODEL_REGISTRY = {
         "label": "OLMoE-1B-7B (MoE real, GPU recomendada)",
         "chat": False,
         "architecture": "moe",
-        "min_vram_gb": 12,
+        "min_vram_gb": 14,
     },
     "mixtral-8x7b": {
         "hf_id": "mistralai/Mixtral-8x7B-v0.1",
         "label": "Mixtral-8x7B (MoE real, GPU grande)",
         "chat": False,
         "architecture": "moe",
-        "min_vram_gb": 24,
+        "min_vram_gb": 90,
     },
     "llama-3.1-8b": {
         "hf_id": "meta-llama/Llama-3.1-8B",
@@ -562,6 +583,11 @@ def load_model(key: str):
     if _current["key"] == key:
         return _current
 
+    spec = MODEL_REGISTRY[key]
+    device = resolve_device()
+    # Antes de soltar el modelo actual: un rechazo no debe dejar al servidor sin modelo.
+    guard_cpu(device, spec)
+
     old_bridge = _current.get("bridge")
     _current.update(
         key=None,
@@ -574,9 +600,7 @@ def load_model(key: str):
     del old_bridge
     gc.collect()
 
-    spec = MODEL_REGISTRY[key]
     started = time.perf_counter()
-    device = resolve_device()
     dtype = resolve_dtype(device)
     guard_vram(device, spec.get("min_vram_gb", 0.0))
     logger.info(
@@ -820,10 +844,9 @@ def make_ablation_hook(neurons: int | list[int]):
 def make_expert_ablation_hook(experts: int | list[int]):
     """Apaga uno o varios expertos poniendo a cero su peso en el router.
 
-    `hook_expert_weights` tiene forma [tokens, n_experts]. TransformerLens
-    re-deriva la selección top-k después de una edición, así que el router
-    elige al siguiente mejor experto: la ablación quita al experto de la
-    decisión, no solo escala su salida.
+    `hook_expert_weights` tiene forma [tokens, n_experts], pero los expertos que
+    el router no eligió ya llegan con peso 0. Al apagar uno elegido, su lugar en
+    el top-k queda con peso 0: no entra un reemplazo y el resto no se renormaliza.
     """
 
     indices = [experts] if isinstance(experts, int) else list(experts)
@@ -879,9 +902,17 @@ def layer_routing(cache: dict, layer: int, n_experts_hint: int | None = None) ->
             if 0 <= index < n_experts:
                 full[index] = round(float(value), 5)
 
-    selected_weights = [
-        full[index] if 0 <= index < n_experts else 0.0 for index in selected_indices
+    # Tras una ablación, TransformerLens completa el top-k con expertos de peso 0
+    # (a veces el mismo que se apagó). No aportan nada: no cuentan como elegidos.
+    weight_by_index = (
+        last_weights.tolist()
+        if width == n_experts
+        else dict(zip(selected_indices, last_weights.tolist()))
+    )
+    selected_indices = [
+        index for index in selected_indices if 0 <= index < n_experts and weight_by_index[index] > 0
     ]
+    selected_weights = [full[index] for index in selected_indices]
     total = sum(selected_weights)
     if top_k > 1 and total > 0:
         entropy = 0.0

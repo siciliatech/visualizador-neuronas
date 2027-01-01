@@ -694,3 +694,76 @@ def test_ablation_grupal_envia_neurons(page):
     assert second["ablation"]["layer"] == 0
     assert set(second["ablation"]["neurons"]) == {0, 1}
     assert second["ablation"]["neuron"] in {0, 1}
+
+
+def _two_layer_moe_run(page) -> None:
+    meta = _moe_capture_meta()
+    meta.update(layers=2, capture_all=False)
+    meta["layers_meta"].append({**meta["layers_meta"][0], "layer": 1})
+    page.locator("#send").click()
+    _emit(page, meta)
+    step = _step(0.7, "a")
+    step["activations"] = {"layer_0": [0.0, 0.7, 0.3, 0.0]}
+    step["top"] = {"layer_0": [[1, 0.7], [2, 0.3]], "layer_1": [[0, 0.6], [3, 0.4]]}
+    route = {"n_experts": 4, "top_k": 2, "entropy": 0.9}
+    step["routing"] = {
+        "layer_0": {**route, "experts": [1, 2], "weights": [0.7, 0.3]},
+        "layer_1": {**route, "experts": [0, 3], "weights": [0.6, 0.4]},
+    }
+    step["logit_lens"] = {
+        "top_k": 1,
+        "layers": {"layer_0": [{"token": "mundo", "prob": 0.4, "token_id": 1}]},
+    }
+    _emit(page, step)
+    _emit(page, _done("a"))
+
+
+@pytest.mark.ui
+def test_experto_de_otra_capa_pide_la_capa_y_muestra_su_peso(page):
+    _two_layer_moe_run(page)
+
+    page.locator('.moe-cell[data-layer="1"][data-expert="0"]').click()
+    assert page.evaluate("window.__sent.at(-1)") == {"type": "select_layer", "layer": 1}
+    assert page.evaluate("selectedLayer") == 0
+
+    _emit(page, {"type": "layer", "layer": 1, "activations": [0.6, 0.0, 0.0, 0.4]})
+    assert page.evaluate("[selectedLayer, selectedNeuron]") == [1, 0]
+    assert page.locator("#d-value").inner_text() == "0.600"
+
+
+@pytest.mark.ui
+def test_logit_lens_es_legible_sobre_su_fondo(page):
+    _two_layer_moe_run(page)
+
+    color, background = page.locator("#logit-lens > div").first.evaluate(
+        "el => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]"
+    )
+
+    def lightness(css: str) -> float:
+        channels = css[css.index("(") + 1 : -1].replace(",", " ").split()[:3]
+        return sum(float(value) for value in channels) / 3
+
+    assert abs(lightness(color) - lightness(background)) > 120
+
+
+@pytest.mark.ui
+def test_reiniciar_alumno_borra_ruteo_y_logit_lens(page):
+    _two_layer_moe_run(page)
+    assert page.locator(".moe-cell.on").count() == 4
+
+    page.evaluate("document.querySelector('#guide-reset-student').click()")
+
+    assert page.locator("#logit-lens > div").count() == 0
+    assert page.locator(".moe-cell.on").count() == 0
+    assert page.locator(".moe-load-row").count() == 0
+
+
+@pytest.mark.ui
+def test_preset_conserva_la_captura_si_se_prepara_una_comparacion(page):
+    page.locator("#intent-compare").click()
+    page.locator("#preset").select_option("act1")
+    assert page.locator("#capture_all").is_checked()
+
+    page.locator("#intent-explore").click()
+    page.locator("#preset").select_option("act2")
+    assert not page.locator("#capture_all").is_checked()
