@@ -26,6 +26,7 @@ modifica el modelo; la ablación es una intervención temporal en memoria que se
 
 | Función | Para qué sirve |
 |---|---|
+| **Recorrido guiado** | La primera vez que se abre, muestra en 12 pasos qué hace cada parte y qué se puede hacer; se repite con el botón **Recorrido guiado** |
 | **Punto de partida** | «¿Qué querés hacer?» propone dos recorridos: explorar un modelo o preparar una comparación A/B. Cada tarjeta muestra un resumen y despliega los pasos con **Ver más**; el recorrido de comparación activa la captura necesaria |
 | **Presets de actividad** | Configuraciones listas para clase (modelo, prompt, muestreo y tokens) basadas en la guía docente |
 | **Guía de clase** | Al elegir un preset, muestra pasos, pregunta para el grupo y advertencia «no concluir»; guarda progreso, tiene modo presentación y reinicio por alumno |
@@ -274,6 +275,12 @@ python scripts/smoke_ws.py --model gpt2 --tokens 2 --layer 0 --ablate 0:100
 ```
 
 ## Uso
+
+La primera vez que abrís la página arranca un **recorrido guiado** de 12 pasos (13 con un modelo MoE)
+que señala cada parte: controles, capas, mapa, ablación, atención, logit lens e informe. No genera nada
+por sí solo, pero en su paso podés pulsar **Generar** y seguir mientras aparecen los datos. Se cierra
+con **Esc** o la **×**, y se repite con el botón **Recorrido guiado** del encabezado. El navegador
+recuerda que ya se vio.
 
 Al abrir la página, la sección **¿Qué querés hacer?** propone dos recorridos: **Ver un modelo
 trabajando** (exploración libre) y **Comparar dos pasadas**. Cada tarjeta arranca colapsada con un
@@ -697,7 +704,8 @@ el modelo cargado (`bridge`/`tokenizer`) es compartido.
 | Archivo | Rol |
 |---|---|
 | `server.py` | Backend FastAPI: carga del modelo, generación, captura de activaciones y WebSocket |
-| `index.html` | Frontend autocontenido (HTML+CSS+JS, canvas puro, sin dependencias) |
+| `index.html` | Frontend (HTML+CSS+JS, canvas puro); su única dependencia es Driver.js, para el recorrido guiado |
+| `vendor/driver.js/` | Driver.js 1.14.0 (MIT) sin modificar, servido en `/vendor`: funciona sin internet ni CDN |
 | `requirements.txt` | Dependencias fijadas |
 | `requirements-dev.txt` | Dependencias de desarrollo (pytest, ruff y Playwright) |
 | `pyproject.toml` | Configuración de Ruff y pytest (marcadores `slow` y `ui`) |
@@ -762,6 +770,6 @@ el modelo cargado (`bridge`/`tokenizer`) es compartido.
 Texto completo en [LICENSE](LICENSE).
 
 **Software y modelos de terceros.** La licencia cubre el código de este repositorio. Las dependencias
-(`torch`, `transformers`, `transformer-lens`, `fastapi`, etc.) y los modelos que se descargan de Hugging
+(`torch`, `transformers`, `transformer-lens`, `fastapi`, Driver.js, etc.) y los modelos que se descargan de Hugging
 Face (Qwen2.5, GPT-2, Pythia) tienen **sus propias licencias**, que no cambian por estar aquí. Revisa los
 términos de cada uno antes de un uso fuera del ámbito educativo.

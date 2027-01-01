@@ -5,6 +5,12 @@ saber de IA: cada actividad trae lo que hay que decir, lo que hay que mirar y qu
 última actividad usa un modelo **MoE** para mostrar que no todas las partes del modelo trabajan en cada
 palabra.
 
+## La primera vez: el recorrido guiado
+
+Al abrir la app por primera vez en un navegador aparece un recorrido de 12 pasos que muestra cada parte.
+Conviene hacerlo antes de la clase. Si vas a proyectar y no querés que aparezca, abrí la app una vez en
+ese navegador y pulsá **Ahora no**. Para mostrárselo al grupo, usá el botón **Recorrido guiado**.
+
 ## Cómo empezar: dos recorridos
 
 Al abrir la app, la sección **¿Qué querés hacer?** propone dos caminos. Cada uno muestra un resumen y

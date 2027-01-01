@@ -71,6 +71,15 @@ def page():
                 window.WebSocket = FakeWebSocket;
                 """
             )
+            # El recorrido guiado se abre solo en la primera visita y taparía la
+            # interfaz: estas pruebas arrancan como alguien que ya lo vio.
+            page.add_init_script(
+                """
+                if (localStorage.getItem('vn-tour-v1') === null) {
+                  localStorage.setItem('vn-tour-v1', 'visto');
+                }
+                """
+            )
             host, port = server.server_address
             page.goto(f"http://{host}:{port}/index.html")
             page.wait_for_function(
@@ -593,6 +602,76 @@ def test_inicio_ofrece_recorridos_y_prepara_comparacion(page):
     assert not page.locator("#capture_all").is_checked()
     assert "exploración" in page.locator("#intent-status").inner_text().lower()
     assert page.locator("#intent-explore").get_attribute("aria-pressed") == "true"
+
+
+def _first_visit(page) -> None:
+    """Recarga la página como si fuera la primera visita."""
+    page.evaluate("localStorage.setItem('vn-tour-v1', '')")
+    page.reload()
+    page.wait_for_selector(".vn-tour")
+
+
+def _tour_title(page) -> str:
+    return page.locator(".vn-tour .driver-popover-title").inner_text()
+
+
+def _tour_next(page) -> None:
+    previous = _tour_title(page)
+    page.locator(".vn-tour .driver-popover-next-btn").click()
+    page.wait_for_function(
+        "prev => document.querySelector('.vn-tour .driver-popover-title').textContent !== prev",
+        arg=previous,
+    )
+
+
+@pytest.mark.ui
+def test_recorrido_se_abre_solo_en_la_primera_visita(page):
+    assert page.locator(".vn-tour").count() == 0
+
+    _first_visit(page)
+    assert _tour_title(page) == "Mirá dentro de un modelo de lenguaje"
+    page.get_by_role("button", name="Ahora no").click()
+    page.wait_for_selector(".vn-tour", state="detached")
+
+    page.reload()
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Conectado')")
+    assert page.locator(".vn-tour").count() == 0
+
+
+@pytest.mark.ui
+def test_recorrido_muestra_cada_parte_y_no_genera_nada(page):
+    page.locator("#tour-start").click()
+    titles = [_tour_title(page)]
+    done = page.get_by_role("button", name="Listo")
+    while not done.count():
+        _tour_next(page)
+        titles.append(_tour_title(page))
+    done.click()
+    page.wait_for_selector(".vn-tour", state="detached")
+
+    assert len(titles) == 12
+    assert "El mapa de neuronas" in titles
+    assert "Seguí una neurona y apagala" in titles
+    assert "Qué expertos trabajan" not in titles
+    assert page.evaluate("window.__sent") == []
+
+
+@pytest.mark.ui
+def test_recorrido_suma_el_ruteo_si_el_modelo_es_moe(page):
+    _emit(page, _moe_capture_meta())
+    page.locator("#tour-start").click()
+    assert page.locator(".vn-tour .driver-popover-progress-text").inner_text() == "1 de 13"
+
+
+@pytest.mark.ui
+def test_recorrido_permite_generar_desde_su_paso(page):
+    page.locator("#tour-start").click()
+    for _ in range(4):
+        _tour_next(page)
+    assert _tour_title(page) == "Generá texto"
+    page.locator("#send").click()
+    assert len(page.evaluate("window.__sent")) == 1
+    assert _tour_title(page) == "Generá texto"
 
 
 @pytest.mark.ui

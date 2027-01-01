@@ -26,6 +26,16 @@ def test_index_no_depende_del_directorio_de_trabajo(tmp_path, monkeypatch):
     assert Path(response.path) == Path(server.__file__).resolve().parent / "index.html"
 
 
+def test_vendor_incluye_los_archivos_que_pide_el_indice():
+    html = server.INDEX_PATH.read_text(encoding="utf-8")
+    rutas = [str(route.path) for route in server.app.routes]
+
+    assert "/vendor" in rutas
+    for archivo in ("driver.js/driver.css", "driver.js/driver.js.iife.js"):
+        assert f'"vendor/{archivo}"' in html
+        assert (server.VENDOR_PATH / archivo).is_file()
+
+
 def test_eos_token_ids_normaliza_escalar_y_lista():
     assert server.eos_token_ids(TokenizerSinEos()) == set()
     assert server.eos_token_ids(TokenizerConEosEscalar()) == {7}
